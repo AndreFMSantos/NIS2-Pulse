@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/x509"
 	"errors"
-	"fmt"
 	"io"
 	"mime"
 	"net"
@@ -13,6 +12,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/AndreFMSantos/NIS2-Pulse/internal/catalog/message"
 	"github.com/AndreFMSantos/NIS2-Pulse/internal/engine"
 	"github.com/AndreFMSantos/NIS2-Pulse/internal/finding"
 	"github.com/AndreFMSantos/NIS2-Pulse/internal/safehttp"
@@ -51,12 +51,14 @@ func (MTASTSRecord) Tier() finding.Tier { return finding.TierPassive }
 
 // Run implements engine.Check.
 func (MTASTSRecord) Run(ctx context.Context, t engine.Target, d engine.Deps) []finding.Finding {
-	mk := func(status finding.Status, sev finding.Severity, evidence []string, detail string) []finding.Finding {
-		return []finding.Finding{{ID: idMTASTSRecord, Area: finding.AreaEmail, Tier: finding.TierPassive,
-			Status: status, Severity: sev, Fixer: finding.FixerOrganization, Evidence: evidence, Detail: detail}}
+	mk := func(status finding.Status, sev finding.Severity, evidence []string, why message.Msg) []finding.Finding {
+		f := finding.Finding{ID: idMTASTSRecord, Area: finding.AreaEmail, Tier: finding.TierPassive,
+			Status: status, Severity: sev, Fixer: finding.FixerOrganization, Evidence: evidence}
+		f.Explain(why)
+		return []finding.Finding{f}
 	}
 	unknown := func(err error) []finding.Finding {
-		return []finding.Finding{finding.Unknown(idMTASTSRecord, finding.AreaEmail, finding.TierPassive, err.Error())}
+		return []finding.Finding{finding.Unknown(idMTASTSRecord, finding.AreaEmail, finding.TierPassive, message.FromError(err))}
 	}
 
 	hosts, nullMX, err := lookupMX(ctx, d.DNS, t.Domain)
@@ -64,7 +66,7 @@ func (MTASTSRecord) Run(ctx context.Context, t engine.Target, d engine.Deps) []f
 		return unknown(err)
 	}
 	if len(hosts) == 0 || nullMX {
-		return mk(finding.StatusInfo, "", nil, "the domain does not receive email, so MTA-STS does not apply")
+		return mk(finding.StatusInfo, "", nil, message.MTASTSNotApplicable.With())
 	}
 
 	recs, err := lookupTXT(ctx, d.DNS, "_mta-sts."+t.Domain)
@@ -74,18 +76,15 @@ func (MTASTSRecord) Run(ctx context.Context, t engine.Target, d engine.Deps) []f
 	sts := stsRecords(recs)
 	switch len(sts) {
 	case 0:
-		return mk(finding.StatusWarn, finding.SeverityMedium, nil,
-			"no MTA-STS record: mail delivered to this domain can be downgraded to unencrypted SMTP by an attacker on the network")
+		return mk(finding.StatusWarn, finding.SeverityMedium, nil, message.MTASTSNoRecord.With())
 	case 1:
 	default:
-		return mk(finding.StatusFail, finding.SeverityMedium, sts,
-			"multiple MTA-STS records: senders ignore them all (RFC 8461 §3.1)")
+		return mk(finding.StatusFail, finding.SeverityMedium, sts, message.MTASTSMultiple.With())
 	}
 	if !validSTSID(sts[0]) {
-		return mk(finding.StatusFail, finding.SeverityMedium, sts,
-			"the record has a missing or invalid id (1 to 32 letters or digits)")
+		return mk(finding.StatusFail, finding.SeverityMedium, sts, message.MTASTSBadID.With())
 	}
-	return mk(finding.StatusPass, finding.SeverityMedium, sts, "")
+	return mk(finding.StatusPass, finding.SeverityMedium, sts, message.Msg{})
 }
 
 // MTASTSPolicy fetches and checks the MTA-STS policy file (RFC 8461 §3.2-3.3).
@@ -109,28 +108,27 @@ func (MTASTSPolicy) Tier() finding.Tier { return finding.TierActive }
 
 // Run implements engine.Check.
 func (MTASTSPolicy) Run(ctx context.Context, t engine.Target, d engine.Deps) []finding.Finding {
-	one := func(status finding.Status, sev finding.Severity, evidence []string, detail string) []finding.Finding {
-		return []finding.Finding{fetchFinding(status, sev, evidence, detail)}
+	one := func(status finding.Status, sev finding.Severity, evidence []string, why message.Msg) []finding.Finding {
+		return []finding.Finding{fetchFinding(status, sev, evidence, why)}
 	}
 	if d.HTTP == nil {
-		return one(finding.StatusUnknown, "", nil, "no HTTP client available")
+		return one(finding.StatusUnknown, "", nil, message.NoHTTPClient.With())
 	}
 
 	hosts, nullMX, err := lookupMX(ctx, d.DNS, t.Domain)
 	if err != nil {
-		return one(finding.StatusUnknown, "", nil, err.Error())
+		return one(finding.StatusUnknown, "", nil, message.FromError(err))
 	}
 	if len(hosts) == 0 || nullMX {
-		return one(finding.StatusInfo, "", nil, "the domain does not receive email: policy not fetched")
+		return one(finding.StatusInfo, "", nil, message.MTASTSNotFetchedNoMail.With())
 	}
 
 	recs, err := lookupTXT(ctx, d.DNS, "_mta-sts."+t.Domain)
 	if err != nil {
-		return one(finding.StatusUnknown, "", nil, err.Error())
+		return one(finding.StatusUnknown, "", nil, message.FromError(err))
 	}
 	if n := len(stsRecords(recs)); n != 1 {
-		return one(finding.StatusInfo, "", nil,
-			fmt.Sprintf("the domain publishes %d MTA-STS records: policy not fetched (see %s)", n, idMTASTSRecord))
+		return one(finding.StatusInfo, "", nil, message.MTASTSNotFetchedRecords.With(n, idMTASTSRecord))
 	}
 
 	url := "https://mta-sts." + t.Domain + "/.well-known/mta-sts.txt"
@@ -142,7 +140,7 @@ func (MTASTSPolicy) Run(ctx context.Context, t engine.Target, d engine.Deps) []f
 	}
 	policy, err := parsePolicy(string(body))
 	if err != nil {
-		return one(finding.StatusFail, finding.SeverityHigh, policyEvidence(url, body), "invalid policy: "+err.Error())
+		return one(finding.StatusFail, finding.SeverityHigh, policyEvidence(url, body), message.MTASTSInvalidPolicy.With(message.FromError(err)))
 	}
 
 	var out []finding.Finding
@@ -150,7 +148,7 @@ func (MTASTSPolicy) Run(ctx context.Context, t engine.Target, d engine.Deps) []f
 		fetch.Evidence = policyEvidence(url, body)
 		out = append(out, *fetch)
 	} else {
-		out = append(out, fetchFinding(finding.StatusPass, finding.SeverityHigh, policyEvidence(url, body), "policy fetched and valid"))
+		out = append(out, fetchFinding(finding.StatusPass, finding.SeverityHigh, policyEvidence(url, body), message.MTASTSFetched.With()))
 	}
 	out = append(out, modeFinding(policy))
 	if policy.mode != "none" {
@@ -159,9 +157,10 @@ func (MTASTSPolicy) Run(ctx context.Context, t engine.Target, d engine.Deps) []f
 	return append(out, maxAgeFinding(policy))
 }
 
-func fetchFinding(status finding.Status, sev finding.Severity, evidence []string, detail string) finding.Finding {
+func fetchFinding(status finding.Status, sev finding.Severity, evidence []string, why message.Msg) finding.Finding {
 	f := finding.Finding{ID: idMTASTSFetch, Area: finding.AreaEmail, Tier: finding.TierActive,
-		Status: status, Severity: sev, Evidence: evidence, Detail: detail}
+		Status: status, Severity: sev, Evidence: evidence}
+	f.Explain(why)
 	if status == finding.StatusFail || status == finding.StatusWarn || status == finding.StatusPass {
 		f.Fixer = finding.FixerOrganization
 	}
@@ -172,14 +171,14 @@ func fetchFinding(status finding.Status, sev finding.Severity, evidence []string
 // was read and, separately, a finding when the fetch failed (body == nil) or
 // succeeded with a warning (body != nil).
 func fetchPolicy(ctx context.Context, c *http.Client, url, domain string) ([]byte, *finding.Finding) {
-	fail := func(sev finding.Severity, detail string) ([]byte, *finding.Finding) {
-		f := fetchFinding(finding.StatusFail, sev, []string{"GET " + url}, detail)
+	fail := func(sev finding.Severity, why message.Msg) ([]byte, *finding.Finding) {
+		f := fetchFinding(finding.StatusFail, sev, []string{"GET " + url}, why)
 		return nil, &f
 	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
-		f := fetchFinding(finding.StatusUnknown, "", nil, err.Error())
+		f := fetchFinding(finding.StatusUnknown, "", nil, message.FromError(err))
 		return nil, &f
 	}
 	req.Header.Set("User-Agent", "nis2-pulse")
@@ -187,31 +186,31 @@ func fetchPolicy(ctx context.Context, c *http.Client, url, domain string) ([]byt
 
 	resp, err := c.Do(req)
 	if err != nil {
-		status, detail := classifyFetchError(err, "mta-sts."+domain)
-		f := fetchFinding(status, severityFor(status), []string{"GET " + url}, detail)
+		status, why := classifyFetchError(err, "mta-sts."+domain)
+		f := fetchFinding(status, severityFor(status), []string{"GET " + url}, why)
 		return nil, &f
 	}
 	defer func() { _ = resp.Body.Close() }()
 
 	switch {
 	case resp.StatusCode >= 300 && resp.StatusCode < 400:
-		return fail(finding.SeverityHigh, fmt.Sprintf("the server answered with a redirect (HTTP %d); policies must be served directly, redirects are not allowed (RFC 8461 §3.3)", resp.StatusCode))
+		return fail(finding.SeverityHigh, message.MTASTSRedirect.With(resp.StatusCode))
 	case resp.StatusCode != http.StatusOK:
-		return fail(finding.SeverityHigh, fmt.Sprintf("the policy URL answered HTTP %d instead of 200", resp.StatusCode))
+		return fail(finding.SeverityHigh, message.MTASTSBadStatus.With(resp.StatusCode))
 	}
 
 	body, err := io.ReadAll(io.LimitReader(resp.Body, policyMaxBytes+1))
 	if err != nil {
-		f := fetchFinding(finding.StatusUnknown, "", nil, "reading the policy failed: "+err.Error())
+		f := fetchFinding(finding.StatusUnknown, "", nil, message.MTASTSReadFailed.With(err))
 		return nil, &f
 	}
 	if len(body) > policyMaxBytes {
-		return fail(finding.SeverityHigh, fmt.Sprintf("the policy is larger than 64 KiB (%d bytes read before stopping)", len(body)))
+		return fail(finding.SeverityHigh, message.MTASTSTooLarge.With(len(body)))
 	}
 
 	if ct := resp.Header.Get("Content-Type"); !isTextPlain(ct) {
 		f := fetchFinding(finding.StatusWarn, finding.SeverityLow, nil,
-			fmt.Sprintf("the policy is served as %q instead of text/plain", ct))
+			message.MTASTSContentType.With(ct))
 		return body, &f
 	}
 	return body, nil
@@ -232,7 +231,7 @@ func severityFor(status finding.Status) finding.Severity {
 // classifyFetchError turns a transport error into a verdict. Problems that are
 // the domain's (certificate, nothing listening, name not resolving) are fails;
 // anything that only says something about our network is unknown.
-func classifyFetchError(err error, host string) (finding.Status, string) {
+func classifyFetchError(err error, host string) (finding.Status, message.Msg) {
 	var (
 		unknownAuth x509.UnknownAuthorityError
 		hostErr     x509.HostnameError
@@ -242,28 +241,28 @@ func classifyFetchError(err error, host string) (finding.Status, string) {
 	)
 	switch {
 	case errors.Is(err, safehttp.ErrNonPublicAddress):
-		return finding.StatusUnknown, host + " resolves to a non-public address, so nis2-pulse refused to connect (safety rule)"
+		return finding.StatusUnknown, message.ConnNonPublic.With(host)
 	case errors.As(err, &unknownAuth):
-		return finding.StatusFail, "the certificate of " + host + " is not issued by a trusted authority"
+		return finding.StatusFail, message.MTASTSCertUntrusted.With(host)
 	case errors.As(err, &hostErr):
-		return finding.StatusFail, "the certificate is not valid for " + host
+		return finding.StatusFail, message.MTASTSCertName.With(host)
 	case errors.As(err, &certErr):
 		switch {
 		case certErr.Reason == x509.Expired && strings.Contains(certErr.Detail, "is before"):
-			return finding.StatusFail, "the certificate of " + host + " is not yet valid"
+			return finding.StatusFail, message.MTASTSCertNotYetValid.With(host)
 		case certErr.Reason == x509.Expired:
-			return finding.StatusFail, "the certificate of " + host + " has expired"
+			return finding.StatusFail, message.MTASTSCertExpired.With(host)
 		default:
-			return finding.StatusFail, "the certificate of " + host + " is invalid: " + certErr.Detail
+			return finding.StatusFail, message.MTASTSCertInvalid.With(host, certErr.Detail)
 		}
 	case errors.As(err, &dnsErr) && dnsErr.IsNotFound:
-		return finding.StatusFail, host + " does not resolve (no A or AAAA record) although the domain publishes an MTA-STS record"
+		return finding.StatusFail, message.MTASTSNoAddress.With(host)
 	case errors.Is(err, syscall.ECONNREFUSED):
-		return finding.StatusFail, "connection refused on port 443 of " + host + " although the domain publishes an MTA-STS record"
+		return finding.StatusFail, message.MTASTSRefused.With(host)
 	case errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &netErr) && netErr.Timeout()):
-		return finding.StatusUnknown, "the request to " + host + " timed out"
+		return finding.StatusUnknown, message.MTASTSTimedOut.With(host)
 	default:
-		return finding.StatusUnknown, "could not fetch the policy: " + err.Error()
+		return finding.StatusUnknown, message.MTASTSFetchFailed.With(err)
 	}
 }
 
@@ -336,20 +335,20 @@ func parsePolicy(body string) (stsPolicy, error) {
 		case "max_age":
 			n, err := strconv.ParseInt(val, 10, 64)
 			if err != nil || n < 0 {
-				return p, fmt.Errorf("max_age %q is not a non-negative number of seconds", val)
+				return p, message.MTASTSBadMaxAge.Err(val)
 			}
 			p.maxAge, maxAgeSet = n, true
 		}
 	}
 	switch {
 	case version != "STSv1":
-		return p, fmt.Errorf("version is %q, expected STSv1", version)
+		return p, message.MTASTSBadVersion.Err(version)
 	case p.mode != "enforce" && p.mode != "testing" && p.mode != "none":
-		return p, fmt.Errorf("mode is %q, expected enforce, testing or none", p.mode)
+		return p, message.MTASTSBadMode.Err(p.mode)
 	case !maxAgeSet:
-		return p, errors.New("max_age is missing")
+		return p, message.MTASTSNoMaxAge.Err()
 	case p.mode != "none" && len(p.mx) == 0:
-		return p, errors.New("no mx entries (required unless mode is none)")
+		return p, message.MTASTSNoMXEntries.Err()
 	}
 	return p, nil
 }
@@ -373,9 +372,11 @@ func modeFinding(p stsPolicy) finding.Finding {
 	case "enforce":
 		f.Status = finding.StatusPass
 	case "testing":
-		f.Status, f.Detail = finding.StatusWarn, "testing mode only reports failures; senders still deliver over unauthenticated or unencrypted connections"
+		f.Status = finding.StatusWarn
+		f.Explain(message.MTASTSTesting.With())
 	default:
-		f.Status, f.Detail = finding.StatusWarn, "mode none disables the policy: it protects nothing"
+		f.Status = finding.StatusWarn
+		f.Explain(message.MTASTSModeNone.With())
 	}
 	return f
 }
@@ -403,10 +404,10 @@ func mxFinding(p stsPolicy, hosts []string) finding.Finding {
 	f.Evidence = []string{"mx hosts NOT covered by the policy: " + strings.Join(uncovered, ", ")}
 	if p.mode == "enforce" {
 		f.Status = finding.StatusFail
-		f.Detail = "in enforce mode senders refuse to deliver to MX hosts the policy does not list, so mail to them is lost"
+		f.Explain(message.MTASTSUncoveredEnforce.With())
 	} else {
 		f.Status, f.Severity = finding.StatusWarn, finding.SeverityMedium
-		f.Detail = "these MX hosts would be refused as soon as the policy moves to enforce mode"
+		f.Explain(message.MTASTSUncoveredTesting.With())
 	}
 	return f
 }
@@ -429,7 +430,7 @@ func maxAgeFinding(p stsPolicy) finding.Finding {
 		Evidence: []string{"max_age: " + strconv.FormatInt(p.maxAge, 10)}}
 	if p.maxAge < shortMaxAge {
 		f.Status = finding.StatusWarn
-		f.Detail = "max_age is under one day: senders cache the policy that long, so protection lapses quickly (weeks are typical)"
+		f.Explain(message.MTASTSShortMaxAge.With())
 		return f
 	}
 	f.Status = finding.StatusPass

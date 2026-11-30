@@ -1,5 +1,5 @@
 // Command nis2-pulse is an external network-surface and cryptographic
-// hygiene auditor for domains in scope of the EU NIS2 Directive.
+// hygiene checker for domains, with references to the EU NIS2 Directive.
 //
 // It produces evidence related to technical security measures; it is NOT
 // an audit or a certification of NIS2 / Decreto-Lei 125/2025 compliance.
@@ -31,6 +31,7 @@ import (
 	"github.com/AndreFMSantos/NIS2-Pulse/internal/safehttp"
 	"github.com/AndreFMSantos/NIS2-Pulse/internal/safenet"
 	"github.com/AndreFMSantos/NIS2-Pulse/internal/smtpprobe"
+	"github.com/AndreFMSantos/NIS2-Pulse/internal/sourcewatch"
 )
 
 // Version is overridden at build time with -ldflags "-X main.Version=...".
@@ -57,7 +58,9 @@ type app struct {
 	ctx            context.Context
 	stdout, stderr io.Writer
 	now            func() time.Time
-	newResolver    func(addr string) dnsx.Resolver
+	// sourceList replaces the built-in list of watched documents in tests.
+	sourceList  func() (sourcewatch.List, error)
+	newResolver func(addr string) dnsx.Resolver
 	// newHTTP builds the client active checks use. It must come from safehttp
 	// in production: checks never create their own HTTP clients.
 	newHTTP func(r dnsx.Resolver, timeout time.Duration) *http.Client
@@ -136,6 +139,10 @@ func (a *app) run(args []string) int {
 		return a.scan(args[1:])
 	case "watch":
 		return a.watch(args[1:])
+	case "serve":
+		return a.serve(args[1:])
+	case "sources":
+		return a.sources(args[1:])
 	case "suppliers":
 		return a.suppliers(args[1:])
 	default:
@@ -158,7 +165,7 @@ func (a *app) scan(args []string) int {
 	timeout := fs.Duration("timeout", 0, "time limit for every check (default: each check uses its own, normally 10s)")
 	noRouting := fs.Bool("no-routing", false, "do not query RIPEstat (a third party) for ASN, RPKI and geolocation of the domain's public addresses")
 	ehlo := fs.String("ehlo-name", "", "host name announced to mail servers by the STARTTLS check (default "+checks.DefaultEHLOName+")")
-	entity := fs.String("entity", "", "kind of entity, to choose the legal references shown: eei (essential or important entity, annex III) or public (public relevant entity, annex IV); empty shows all")
+	entity := fs.String("entity", "", "kind of entity, to choose the legal references shown: eei (essential or important entity: art. 21 of the NIS2 Directive, art. 27 of the Decree-Law regime and annex III) or public (public relevant entity, annex IV; not just any public body, which may instead be essential or important); empty shows all")
 	reg2690 := fs.String("reg2690", "", "whether Implementing Regulation (EU) 2024/2690 covers the entity directly: yes or no; empty shows it with its own caveat")
 	var selectors stringList
 	fs.Var(&selectors, "dkim-selector", "DKIM selector to check; repeat the flag or separate with commas (at most 10)")
@@ -345,7 +352,7 @@ func distinct(in []string) []string {
 }
 
 func (a *app) usage() {
-	a.printf(a.stderr, "Usage:\n  nis2-pulse scan [flags] <domain>\n  nis2-pulse watch [flags] <domain>\n  nis2-pulse suppliers [flags] <file>\n  nis2-pulse version\n")
+	a.printf(a.stderr, "Usage:\n  nis2-pulse scan [flags] <domain>\n  nis2-pulse watch [flags] <domain>\n  nis2-pulse suppliers [flags] <file>\n  nis2-pulse sources check [flags]\n  nis2-pulse serve --config <file> [--once]\n  nis2-pulse version\n")
 }
 
 // printf writes to a CLI output stream. A failed write to stdout/stderr has

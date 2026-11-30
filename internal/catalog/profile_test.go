@@ -84,11 +84,18 @@ func TestProfileReg2690(t *testing.T) {
 	}
 }
 
-func TestProfileKeepsTheLawsThatApplyToEveryone(t *testing.T) {
+// A public relevant entity that is not covered by Regulation 2024/2690 keeps
+// only the framing addressed to it: annex IV.
+func TestProfilePublicWithoutReg2690KeepsOnlyItsOwnFraming(t *testing.T) {
 	e := entry(t, "transport.tls.modern")
-	got := legalRefs(e.ForProfile(catalog.Profile{Entity: "public", Reg2690: "no"}))
-	if !strings.Contains(got, "125/2025") {
-		t.Errorf("the base law must survive any profile, got: %s", got)
+	kept := e.ForProfile(catalog.Profile{Entity: "public", Reg2690: "no"}).Legal
+	if len(kept) == 0 {
+		t.Fatal("annex IV must remain")
+	}
+	for _, s := range kept {
+		if s.Scope != catalog.ScopePublic {
+			t.Errorf("unexpected framing for a public relevant entity: %s", s.Ref)
+		}
 	}
 }
 
@@ -111,6 +118,8 @@ func TestEveryLegalSourceHasTheScopeItsRefStates(t *testing.T) {
 			case strings.Contains(s.Ref, "anexo IV, grupo") && s.Scope != catalog.ScopePublic:
 				t.Errorf("%s: %q must have scope public", id, s.Ref)
 			case strings.Contains(s.Ref, "anexo III, nível") && s.Scope != catalog.ScopeEEI:
+				t.Errorf("%s: %q must have scope eei", id, s.Ref)
+			case strings.Contains(s.Ref, "2022/2555") && s.Scope != catalog.ScopeEEI:
 				t.Errorf("%s: %q must have scope eei", id, s.Ref)
 			case strings.Contains(s.Ref, "2024/2690") && s.Scope != catalog.ScopeReg2690:
 				t.Errorf("%s: %q must have scope reg2690", id, s.Ref)

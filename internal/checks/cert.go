@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/AndreFMSantos/NIS2-Pulse/internal/catalog/message"
 	"github.com/AndreFMSantos/NIS2-Pulse/internal/certinspect"
 	"github.com/AndreFMSantos/NIS2-Pulse/internal/engine"
 	"github.com/AndreFMSantos/NIS2-Pulse/internal/finding"
@@ -64,7 +65,7 @@ func (Cert) Tier() finding.Tier { return finding.TierActive }
 // Run implements engine.Check.
 func (c Cert) Run(ctx context.Context, t engine.Target, d engine.Deps) []finding.Finding {
 	if d.Dial == nil {
-		return []finding.Finding{serviceFinding(idCertService, finding.StatusUnknown, "no dialer available")}
+		return []finding.Finding{serviceFinding(idCertService, finding.StatusUnknown, message.NoDialer.With())}
 	}
 	addr := net.JoinHostPort(t.Domain, "443")
 	res, err := certinspect.Inspect(ctx, certinspect.Options{
@@ -77,7 +78,7 @@ func (c Cert) Run(ctx context.Context, t engine.Target, d engine.Deps) []finding
 		var he *certinspect.HandshakeError
 		if errors.As(err, &he) && !isTimeout(err) {
 			return []finding.Finding{serviceFinding(idCertService, finding.StatusUnknown,
-				fmt.Sprintf("the TLS handshake with %s could not be completed (%v), so its certificate could not be read", addr, he.Err))}
+				message.CertHandshakeFailed.With(addr, he.Err))}
 		}
 		return []finding.Finding{connectionProblem(idCertService, err, addr)}
 	}
@@ -104,9 +105,10 @@ func AssessCertificate(res *certinspect.Result, now time.Time) []finding.Finding
 	return append(out, certKeyFinding(leaf), certSignatureFinding(res.Chain), certInventoryFinding(res, now))
 }
 
-func certFinding(id string, status finding.Status, sev finding.Severity, evidence []string, detail string) finding.Finding {
+func certFinding(id string, status finding.Status, sev finding.Severity, evidence []string, why message.Msg) finding.Finding {
 	f := finding.Finding{ID: id, Area: finding.AreaTransport, Tier: finding.TierActive,
-		Status: status, Severity: sev, Evidence: evidence, Detail: detail}
+		Status: status, Severity: sev, Evidence: evidence}
+	f.Explain(why)
 	if status == finding.StatusPass || status == finding.StatusWarn || status == finding.StatusFail {
 		f.Fixer = finding.FixerOrganization
 	}
@@ -131,9 +133,9 @@ func certName(c *x509.Certificate) string {
 func certChainFinding(res *certinspect.Result) finding.Finding {
 	ev := []string{strings.Join(subjects(res.Chain), " -> ")}
 	if res.Trust.Kind == certinspect.TrustOK {
-		return certFinding(idCertChain, finding.StatusPass, finding.SeverityHigh, ev, "")
+		return certFinding(idCertChain, finding.StatusPass, finding.SeverityHigh, ev, message.Msg{})
 	}
-	return certFinding(idCertChain, finding.StatusFail, finding.SeverityHigh, ev, res.Trust.Detail)
+	return certFinding(idCertChain, finding.StatusFail, finding.SeverityHigh, ev, res.Trust.Explanation())
 }
 
 func namesOf(c *x509.Certificate) []string {
@@ -151,10 +153,10 @@ func capNames(names []string) []string {
 func certHostnameFinding(res *certinspect.Result) finding.Finding {
 	leaf := res.Chain[0]
 	if res.Hostname == nil {
-		return certFinding(idCertHostname, finding.StatusPass, finding.SeverityHigh, capNames(namesOf(leaf)), "")
+		return certFinding(idCertHostname, finding.StatusPass, finding.SeverityHigh, capNames(namesOf(leaf)), message.Msg{})
 	}
 	return certFinding(idCertHostname, finding.StatusFail, finding.SeverityHigh, capNames(namesOf(leaf)),
-		fmt.Sprintf("the certificate is not valid for %s; it covers only the names listed", res.ServerName))
+		message.CertHostname.With(res.ServerName))
 }
 
 func certValidityFinding(res *certinspect.Result, now time.Time) finding.Finding {
@@ -165,10 +167,10 @@ func certValidityFinding(res *certinspect.Result, now time.Time) finding.Finding
 		if tp.Expired {
 			ago := int(now.Sub(tp.NotAfter) / day)
 			return certFinding(idCertValidity, finding.StatusFail, finding.SeverityCritical, ev,
-				fmt.Sprintf("the certificate of %q expired on %s (%d days ago): browsers and clients refuse it", tp.Subject, tp.NotAfter.UTC().Format("2006-01-02"), ago))
+				message.CertExpired.With(tp.Subject, tp.NotAfter.UTC().Format("2006-01-02"), ago))
 		}
 		return certFinding(idCertValidity, finding.StatusFail, finding.SeverityHigh, ev,
-			fmt.Sprintf("the certificate of %q is not yet valid (it starts on %s)", tp.Subject, tp.NotBefore.UTC().Format("2006-01-02")))
+			message.CertNotYetValid.With(tp.Subject, tp.NotBefore.UTC().Format("2006-01-02")))
 	}
 
 	remaining := leaf.NotAfter.Sub(now)
@@ -176,12 +178,12 @@ func certValidityFinding(res *certinspect.Result, now time.Time) finding.Finding
 	switch {
 	case remaining < 14*day:
 		return certFinding(idCertValidity, finding.StatusWarn, finding.SeverityHigh, ev,
-			fmt.Sprintf("the certificate expires in %d days: renew it now, and check that automatic renewal works", days))
+			message.CertExpiresNow.With(days))
 	case remaining < 30*day:
 		return certFinding(idCertValidity, finding.StatusWarn, finding.SeverityMedium, ev,
-			fmt.Sprintf("the certificate expires in %d days: automatic renewal normally happens well before this", days))
+			message.CertExpiresSoon.With(days))
 	}
-	return certFinding(idCertValidity, finding.StatusPass, finding.SeverityHigh, ev, fmt.Sprintf("valid for another %d days", days))
+	return certFinding(idCertValidity, finding.StatusPass, finding.SeverityHigh, ev, message.CertValidFor.With(days))
 }
 
 // lifetimeStep is one row of the CA/Browser Forum Baseline Requirements
@@ -219,15 +221,16 @@ func maxLifetimeDays(notBefore time.Time) int {
 // certificate was issued, but only when the chain is trusted (it is a rule of
 // the public web PKI, meaningless for a private CA).
 func certLifetimeFinding(leaf *x509.Certificate) finding.Finding {
-	life := leaf.NotAfter.Sub(leaf.NotBefore)
-	ev := []string{fmt.Sprintf("validity period of %d days", int(life/day))}
+	// The period includes both ends (RFC 5280 section 4.1.2.5), and anything over a
+	// whole number of 86 400-second days counts as one more (Baseline Requirements 6.3.2).
+	life := leaf.NotAfter.Sub(leaf.NotBefore) + time.Second
+	ev := []string{fmt.Sprintf("validity period of %d days", int((life+day-1)/day))}
 	limit := maxLifetimeDays(leaf.NotBefore)
 	if limit == 0 || life <= time.Duration(limit)*day {
-		return certFinding(idCertLifetime, finding.StatusPass, finding.SeverityLow, ev, "")
+		return certFinding(idCertLifetime, finding.StatusPass, finding.SeverityLow, ev, message.Msg{})
 	}
 	return certFinding(idCertLifetime, finding.StatusWarn, finding.SeverityLow, ev,
-		fmt.Sprintf("publicly trusted certificates issued on %s may not be valid for more than %d days (CA/Browser Forum Baseline Requirements 6.3.2): browsers may reject this one",
-			leaf.NotBefore.UTC().Format("2006-01-02"), limit))
+		message.CertLifetime.With(leaf.NotBefore.UTC().Format("2006-01-02"), limit))
 }
 
 func certKeyFinding(leaf *x509.Certificate) finding.Finding {
@@ -236,23 +239,21 @@ func certKeyFinding(leaf *x509.Certificate) finding.Finding {
 		bits := k.N.BitLen()
 		ev := []string{fmt.Sprintf("RSA %d bits", bits)}
 		if bits < 2048 {
-			return certFinding(idCertKey, finding.StatusFail, finding.SeverityHigh, ev,
-				fmt.Sprintf("an RSA key of %d bits is too small: 2048 bits is the minimum accepted today", bits))
+			return certFinding(idCertKey, finding.StatusFail, finding.SeverityHigh, ev, message.CertRSATooSmall.With(bits))
 		}
-		return certFinding(idCertKey, finding.StatusPass, finding.SeverityHigh, ev, "")
+		return certFinding(idCertKey, finding.StatusPass, finding.SeverityHigh, ev, message.Msg{})
 	case *ecdsa.PublicKey:
 		bits := k.Curve.Params().BitSize
 		ev := []string{fmt.Sprintf("ECDSA %s", k.Curve.Params().Name)}
 		if bits < 256 {
-			return certFinding(idCertKey, finding.StatusFail, finding.SeverityHigh, ev,
-				fmt.Sprintf("an elliptic curve of %d bits is too small: use P-256 or larger", bits))
+			return certFinding(idCertKey, finding.StatusFail, finding.SeverityHigh, ev, message.CertCurveTooSmall.With(bits))
 		}
-		return certFinding(idCertKey, finding.StatusPass, finding.SeverityHigh, ev, "")
+		return certFinding(idCertKey, finding.StatusPass, finding.SeverityHigh, ev, message.Msg{})
 	case ed25519.PublicKey:
-		return certFinding(idCertKey, finding.StatusPass, finding.SeverityHigh, []string{"Ed25519"}, "")
+		return certFinding(idCertKey, finding.StatusPass, finding.SeverityHigh, []string{"Ed25519"}, message.Msg{})
 	}
-	return finding.Unknown(idCertKey, finding.AreaTransport, finding.TierActive,
-		fmt.Sprintf("unsupported public key type %s", leaf.PublicKeyAlgorithm))
+	return finding.Unknown(idCertKey, finding.AreaTransport, finding.TierActive, message.CertUnsupportedKey.With(leaf.PublicKeyAlgorithm))
+
 }
 
 func weakSignature(a x509.SignatureAlgorithm) bool {
@@ -277,10 +278,9 @@ func certSignatureFinding(chain []*x509.Certificate) finding.Finding {
 		}
 	}
 	if len(weak) == 0 {
-		return certFinding(idCertSignature, finding.StatusPass, finding.SeverityHigh, nil, "")
+		return certFinding(idCertSignature, finding.StatusPass, finding.SeverityHigh, nil, message.Msg{})
 	}
-	return certFinding(idCertSignature, finding.StatusFail, finding.SeverityHigh, weak,
-		"SHA-1 and MD5 signatures can be forged: no browser accepts them for a publicly trusted certificate")
+	return certFinding(idCertSignature, finding.StatusFail, finding.SeverityHigh, weak, message.CertWeakSignature.With())
 }
 
 func certInventoryFinding(res *certinspect.Result, now time.Time) finding.Finding {

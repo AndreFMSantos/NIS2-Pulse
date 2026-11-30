@@ -6,6 +6,7 @@ import (
 	"net/netip"
 	"strings"
 
+	"github.com/AndreFMSantos/NIS2-Pulse/internal/catalog/message"
 	"github.com/AndreFMSantos/NIS2-Pulse/internal/engine"
 	"github.com/AndreFMSantos/NIS2-Pulse/internal/finding"
 )
@@ -46,17 +47,17 @@ func NormalizeSubdomains(domain string, in []string) ([]string, error) {
 			continue
 		}
 		if s == domain {
-			return nil, fmt.Errorf("%q is the domain itself: list only subdomains", raw)
+			return nil, message.SubdomainIsDomain.Err(raw)
 		}
 		if _, err := netip.ParseAddr(s); err == nil {
-			return nil, fmt.Errorf("%q is an IP address: list subdomain names", raw)
+			return nil, message.SubdomainIsAddress.Err(raw)
 		}
 		if !strings.HasSuffix(s, "."+domain) {
 			s += "." + domain
 		}
 		target, err := engine.ParseTarget(s)
 		if err != nil {
-			return nil, fmt.Errorf("invalid subdomain %q: %w", raw, err)
+			return nil, message.SubdomainInvalid.Err(raw, err)
 		}
 		if !seen[target.Domain] {
 			seen[target.Domain] = true
@@ -64,7 +65,7 @@ func NormalizeSubdomains(domain string, in []string) ([]string, error) {
 		}
 	}
 	if len(out) > MaxSubdomains {
-		return nil, fmt.Errorf("at most %d subdomains per scan, got %d", MaxSubdomains, len(out))
+		return nil, message.SubdomainTooMany.Err(MaxSubdomains, len(out))
 	}
 	return out, nil
 }
@@ -73,7 +74,7 @@ func NormalizeSubdomains(domain string, in []string) ([]string, error) {
 func (c MailSubdomains) Run(ctx context.Context, t engine.Target, d engine.Deps) []finding.Finding {
 	names, err := NormalizeSubdomains(t.Domain, c.Names)
 	if err != nil {
-		return []finding.Finding{finding.Unknown(idSubdomainsMX, finding.AreaEmail, finding.TierPassive, err.Error())}
+		return []finding.Finding{finding.Unknown(idSubdomainsMX, finding.AreaEmail, finding.TierPassive, message.FromError(err))}
 	}
 
 	var (
@@ -109,23 +110,21 @@ func (c MailSubdomains) Run(ctx context.Context, t engine.Target, d engine.Deps)
 		Fixer: finding.FixerOrganization, Evidence: evidence}
 	switch {
 	case withMail == 0 && lookupFailed == len(names):
-		return []finding.Finding{finding.Unknown(idSubdomainsMX, finding.AreaEmail, finding.TierPassive,
-			"the MX lookups of the subdomains failed")}
+		return []finding.Finding{finding.Unknown(idSubdomainsMX, finding.AreaEmail, finding.TierPassive, message.SubdomainLookupsFailed.With())}
 	case withMail == 0:
 		out.Status = finding.StatusInfo
-		out.Detail = "none of the subdomains examined declares an MX record"
+		out.Explain(message.SubdomainNoMX.With())
 	case worst.Status == finding.StatusUnknown:
-		return []finding.Finding{finding.Unknown(idSubdomainsMX, finding.AreaEmail, finding.TierPassive,
-			"the mail hosts of the subdomains could not be resolved")}
+		return []finding.Finding{finding.Unknown(idSubdomainsMX, finding.AreaEmail, finding.TierPassive, message.SubdomainHostsUnresolved.With())}
 	default:
 		out.Status, out.Severity = worst.Status, worst.Severity
 		switch worst.Status {
 		case finding.StatusFail:
-			out.Detail = "a subdomain declares an MX whose mail hosts do not resolve: mail sent to it cannot be delivered"
+			out.Explain(message.SubdomainFail.With())
 		case finding.StatusWarn:
-			out.Detail = "a subdomain declares an MX with a mail host that does not resolve or is an alias (CNAME)"
+			out.Explain(message.SubdomainWarn.With())
 		default:
-			out.Detail = "the mail hosts of every subdomain with an MX resolve to an address"
+			out.Explain(message.SubdomainPass.With())
 		}
 	}
 	return []finding.Finding{out}

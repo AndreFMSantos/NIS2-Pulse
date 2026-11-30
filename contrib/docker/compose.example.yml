@@ -1,0 +1,32 @@
+# An always-on instance: `nis2-pulse serve`. It publishes no ports; it only makes
+# outgoing connections (DNS, RIPEstat, the source documents, your ntfy server).
+#
+# Copy this file to a directory of your own, next to:
+#   config/instance.json   from instance.example.json
+#   config/ntfy-url        optional, chmod 600; without it nothing is sent, only logged
+#   state/                 create it yourself, owned by the user below
+# then:
+#   NIS2_PULSE_SRC=/path/to/NIS2-Pulse VERSION=$(git -C /path/to/NIS2-Pulse describe --tags --always) \
+#     docker compose up -d --build
+services:
+  nis2-pulse:
+    image: nis2-pulse:local
+    build:
+      context: ${NIS2_PULSE_SRC:?path to the repository}
+      dockerfile: contrib/docker/Dockerfile
+      args:
+        VERSION: ${VERSION:-dev}
+    # The owner of config/ and state/, so that the secret file can stay at mode 600.
+    user: "${NIS2_PULSE_UID:-1000}:${NIS2_PULSE_GID:-1000}"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - ./config:/config:ro
+      - ./state:/state
+    restart: unless-stopped
+    # json-file logs are deleted when the container is recreated (an update). On a host with systemd,
+    # `driver: journald` with `options: { tag: nis2-pulse }` keeps them: journalctl CONTAINER_TAG=nis2-pulse
+    logging:
+      driver: json-file
+      options: { max-size: "5m", max-file: "3" }

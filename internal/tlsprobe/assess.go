@@ -1,6 +1,10 @@
 package tlsprobe
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/AndreFMSantos/NIS2-Pulse/internal/catalog/message"
+)
 
 // Level ranks how bad it is that a server accepts a cipher suite.
 type Level int
@@ -32,6 +36,8 @@ func (l Level) String() string {
 type Assessment struct {
 	Level   Level
 	Reasons []string
+	// Why holds each reason as a message that reports can translate.
+	Why message.List
 	// ForwardSecret is true when the key exchange is ephemeral (DHE, ECDHE or
 	// TLS 1.3): a later compromise of the server key cannot decrypt past traffic.
 	ForwardSecret bool
@@ -44,15 +50,16 @@ type Assessment struct {
 // judgement is made on whole name tokens: "DES" must not match "3DES".
 func Assess(s Suite) Assessment {
 	var a Assessment
-	raise := func(l Level, reason string) {
-		a.Reasons = append(a.Reasons, reason)
+	raise := func(l Level, why message.Msg) {
+		a.Reasons = append(a.Reasons, why.String())
+		a.Why = append(a.Why, why)
 		if l > a.Level {
 			a.Level = l
 		}
 	}
 	discouraged := func() {
 		if s.Rec == 'D' && a.Level == LevelOK {
-			raise(LevelNote, "discouraged by the IANA TLS registry")
+			raise(LevelNote, message.SuiteIANADiscouraged.With())
 		}
 	}
 
@@ -73,31 +80,31 @@ func Assess(s Suite) Assessment {
 	}
 
 	if has("NULL") {
-		raise(LevelCritical, "NULL encryption: the traffic is not encrypted")
+		raise(LevelCritical, message.SuiteNull.With())
 	}
 	if strings.Contains(s.Name, "EXPORT") {
-		raise(LevelCritical, "export-grade cipher: deliberately weakened key, breakable in minutes")
+		raise(LevelCritical, message.SuiteExport.With())
 	}
 	if strings.Contains(s.Name, "_anon_") {
-		raise(LevelCritical, "anonymous key exchange: the server is not authenticated")
+		raise(LevelCritical, message.SuiteAnonymous.With())
 	}
 	if has("RC4") {
-		raise(LevelHigh, "RC4 is broken (RFC 7465 prohibits it)")
+		raise(LevelHigh, message.SuiteRC4.With())
 	}
 	if has("DES") || has("DES40") {
-		raise(LevelHigh, "single DES has a 56-bit key and can be brute-forced")
+		raise(LevelHigh, message.SuiteDES.With())
 	}
 	if has("RC2") {
-		raise(LevelHigh, "RC2 is obsolete and weak")
+		raise(LevelHigh, message.SuiteRC2.With())
 	}
 	if has("MD5") {
-		raise(LevelHigh, "MD5 is broken as a message authentication hash")
+		raise(LevelHigh, message.SuiteMD5.With())
 	}
 	if has("3DES") {
-		raise(LevelMedium, "3DES has 64-bit blocks and is vulnerable to Sweet32 (CVE-2016-2183)")
+		raise(LevelMedium, message.Suite3DES.With())
 	}
 	if has("IDEA") {
-		raise(LevelMedium, "IDEA is obsolete")
+		raise(LevelMedium, message.SuiteIDEA.With())
 	}
 
 	a.ForwardSecret = strings.Contains(s.Name, "DHE")

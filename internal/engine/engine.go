@@ -4,12 +4,12 @@ package engine
 
 import (
 	"context"
-	"fmt"
 	"net"
 	"net/http"
 	"sync"
 	"time"
 
+	"github.com/AndreFMSantos/NIS2-Pulse/internal/catalog/message"
 	"github.com/AndreFMSantos/NIS2-Pulse/internal/dnsx"
 	"github.com/AndreFMSantos/NIS2-Pulse/internal/finding"
 	"github.com/AndreFMSantos/NIS2-Pulse/internal/ripestat"
@@ -84,7 +84,7 @@ func Run(ctx context.Context, t Target, checks []Check, d Deps, o Options) []fin
 	for i, c := range checks {
 		if c.Tier() == finding.TierActive && !o.Active {
 			results[i] = []finding.Finding{
-				finding.Unknown(c.ID(), c.Area(), c.Tier(), "skipped: requires --active"),
+				finding.Unknown(c.ID(), c.Area(), c.Tier(), message.CheckSkippedPassive.With()),
 			}
 			continue
 		}
@@ -107,15 +107,15 @@ func runOne(ctx context.Context, c Check, t Target, d Deps, timeout time.Duratio
 	cctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	unknown := func(detail string) []finding.Finding {
-		return []finding.Finding{finding.Unknown(c.ID(), c.Area(), c.Tier(), detail)}
+	unknown := func(why message.Msg) []finding.Finding {
+		return []finding.Finding{finding.Unknown(c.ID(), c.Area(), c.Tier(), why)}
 	}
 
 	done := make(chan []finding.Finding, 1) // buffered: a late check must not block forever
 	go func() {
 		defer func() {
 			if r := recover(); r != nil {
-				done <- unknown(fmt.Sprintf("check panicked: %v", r))
+				done <- unknown(message.CheckPanicked.With(r))
 			}
 		}()
 		done <- c.Run(cctx, t, d)
@@ -124,13 +124,13 @@ func runOne(ctx context.Context, c Check, t Target, d Deps, timeout time.Duratio
 	select {
 	case r := <-done:
 		if len(r) == 0 {
-			return unknown("check returned no result")
+			return unknown(message.CheckNoResult.With())
 		}
 		return r
 	case <-cctx.Done():
 		if cctx.Err() == context.DeadlineExceeded {
-			return unknown(fmt.Sprintf("check timed out after %s", timeout))
+			return unknown(message.CheckTimedOut.With(timeout))
 		}
-		return unknown("check cancelled")
+		return unknown(message.CheckCancelled.With())
 	}
 }

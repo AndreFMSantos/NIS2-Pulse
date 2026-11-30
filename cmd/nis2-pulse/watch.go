@@ -29,6 +29,7 @@ const (
 	minIntervalActive  = 6 * time.Hour // active checks connect to the servers: be considerate
 	urlEnv             = "NIS2_PULSE_NTFY_URL"
 	deliveryTimeout    = 30 * time.Second
+	maxRemindDays      = 365
 )
 
 func defaultStateDir() string {
@@ -74,6 +75,7 @@ func (a *app) watch(args []string) int {
 	urlFile := fs.String("ntfy-url-file", "", "file with the ntfy topic URL (otherwise the environment variable "+urlEnv+"); never pass the URL as an argument")
 	lang := fs.String("lang", "pt", "language of the notifications: pt or en")
 	notifyResolved := fs.Bool("notify-resolved", false, "also notify when something gets better")
+	remindDays := fs.Int("remind-days", 0, "also repeat the failures still open every N days (1 to 365); 0 turns reminders off")
 	testNotify := fs.Bool("test-notify", false, "send one test notification and exit")
 
 	var positional []string
@@ -128,6 +130,11 @@ func (a *app) watch(args []string) int {
 		return 2
 	}
 
+	if *remindDays < 0 || *remindDays > maxRemindDays {
+		a.printf(a.stderr, "nis2-pulse: --remind-days must be between 0 (off) and %d\n", maxRemindDays)
+		return 2
+	}
+
 	n, code := a.openNotifier(*urlFile)
 	if code != 0 {
 		return code
@@ -156,7 +163,7 @@ func (a *app) watch(args []string) int {
 		dir = a.stateDirectory()
 	}
 	w := &watcher{
-		app: a, dir: dir, notifier: n, lang: nl, opts: watch.Options{NotifyResolved: *notifyResolved},
+		app: a, dir: dir, notifier: n, lang: nl, opts: watch.Options{NotifyResolved: *notifyResolved, RemindDays: *remindDays},
 		settings: scanSettings{target: target, resolver: *resolver, active: *active, timeout: *timeout, noRouting: *noRouting, ehlo: *ehlo, selectors: selectors, subdomains: subs},
 	}
 	ctx := a.context()
@@ -253,9 +260,12 @@ func (w *watcher) once(ctx context.Context) (exit int, fatal bool) {
 		if code := w.deliver(ctx, watch.Message(w.lang, domain, ch)); code != 0 {
 			return code, false // the state stays where it was: the change is notified next time
 		}
-		summary = fmt.Sprintf("%d worsened, %d without a verdict, %d resolved; notification sent", len(ch.Degraded), len(ch.LostVisibility), len(ch.Improved))
-		if w.notifier == nil {
-			summary = fmt.Sprintf("%d worsened, %d without a verdict, %d resolved", len(ch.Degraded), len(ch.LostVisibility), len(ch.Improved))
+		summary = fmt.Sprintf("%d worsened, %d without a verdict, %d resolved", len(ch.Degraded), len(ch.LostVisibility), len(ch.Improved))
+		if len(ch.Reminder) > 0 {
+			summary += fmt.Sprintf(", %d open in the reminder", len(ch.Reminder))
+		}
+		if w.notifier != nil {
+			summary += "; notification sent"
 		}
 	default:
 		summary = fmt.Sprintf("no changes (%d findings", len(res.Findings))

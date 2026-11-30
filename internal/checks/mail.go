@@ -4,6 +4,7 @@ import (
 	"context"
 	"sort"
 
+	"github.com/AndreFMSantos/NIS2-Pulse/internal/catalog/message"
 	"github.com/AndreFMSantos/NIS2-Pulse/internal/dnsx"
 	"github.com/AndreFMSantos/NIS2-Pulse/internal/engine"
 	"github.com/AndreFMSantos/NIS2-Pulse/internal/finding"
@@ -53,20 +54,19 @@ func (MX) Run(ctx context.Context, t engine.Target, d engine.Deps) []finding.Fin
 
 	switch {
 	case !m.known:
-		return []finding.Finding{finding.Unknown(idMXProfile, finding.AreaEmail, finding.TierPassive, m.err.Error())}
+		return []finding.Finding{finding.Unknown(idMXProfile, finding.AreaEmail, finding.TierPassive, message.FromError(m.err))}
 	case len(m.hosts) > 0:
 		hosts := append([]string(nil), m.hosts...)
 		sort.Strings(hosts)
 		f.Status, f.Severity, f.Evidence = finding.StatusInfo, "", hosts
-		f.Detail = "the domain receives email, so SPF, DMARC and MTA-STS matter for it"
+		f.Explain(message.MXReceives.With())
 		return []finding.Finding{f, mxResolvesFinding(ctx, d.DNS, hosts)}
 	case m.nullMX:
 		f.Status = finding.StatusPass
-		f.Detail = "the domain declares with a null MX (RFC 7505) that it does not receive email"
+		f.Explain(message.MXNull.With())
 	default:
 		f.Status = finding.StatusWarn
-		f.Detail = "no MX record: senders fall back to the A/AAAA record of the domain (RFC 5321 §5.1). " +
-			"If the domain does not receive email, publish a null MX (MX 0 .) to say so"
+		f.Explain(message.MXNone.With())
 	}
 	return []finding.Finding{f}
 }

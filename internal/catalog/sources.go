@@ -46,12 +46,16 @@ var sources = map[string][]Source{
 	"dns.caa.issue": {
 		{Ref: "RFC 8659 §3", URL: "https://www.rfc-editor.org/rfc/rfc8659#section-3", Quote: "CAA does not restrict issuance"},
 		{Ref: "RFC 8659 §4.2", URL: "https://www.rfc-editor.org/rfc/rfc8659#section-4.2", Quote: "nocerts.example.com CAA 0 issue \";\""},
+		{Ref: "RFC 8659 §4.3", URL: "https://www.rfc-editor.org/rfc/rfc8659#section-4.3", Quote: "each issuewild Property takes precedence over each issue Property"},
 	},
 	"dns.caa.present": {
 		{Ref: "RFC 8659", URL: "https://www.rfc-editor.org/rfc/rfc8659", Quote: "allows a DNS domain name holder to specify one or more Certification Authorities (CAs) authorized to issue certificates for that domain name"},
+		{Ref: "RFC 8659 §3", URL: "https://www.rfc-editor.org/rfc/rfc8659#section-3", Quote: "The search for a CAA RRset climbs the DNS name tree from the specified label up to, but not including, the DNS root"},
 	},
 	"dns.dnssec.algorithm": {
 		{Ref: "RFC 9904 §1.2", URL: "https://www.rfc-editor.org/rfc/rfc9904#section-1.2", Quote: "it is recommended that algorithms that have been downgraded to NOT RECOMMENDED or lower not be used by authoritative nameservers and DNSSEC signers to create new DNSKEYs"},
+		{Ref: "RFC 9905 §2", URL: "https://www.rfc-editor.org/rfc/rfc9905#section-2", Quote: "MUST NOT be used when creating DNSKEY and RRSIG records"},
+		{Ref: "RFC 9905 §2", URL: "https://www.rfc-editor.org/rfc/rfc9905#section-2", Quote: "MUST NOT be used when creating DS records"},
 	},
 	"dns.dnssec.chain": {
 		{Ref: "RFC 4035 §4.3", URL: "https://www.rfc-editor.org/rfc/rfc4035#section-4.3", Quote: "establish a chain of trust"},
@@ -66,7 +70,7 @@ var sources = map[string][]Source{
 		{Ref: "RFC 7672 §3.1", URL: "https://www.rfc-editor.org/rfc/rfc7672#section-3.1", Quote: "we RECOMMEND the use of \"DANE-EE(3) SPKI(1) SHA2-256(1)\""},
 	},
 	"email.dane.tlsa": {
-		{Ref: "RFC 7672 §2.2", URL: "https://www.rfc-editor.org/rfc/rfc7672#section-2.2", Quote: "DNSSEC-validated TLSA records MUST NOT be published for servers that do not support TLS"},
+		{Ref: "RFC 7672 §2.2", URL: "https://www.rfc-editor.org/rfc/rfc7672#section-2.2", Quote: "Any connection to the MTA MUST employ TLS encryption and MUST authenticate the SMTP server"},
 	},
 	"email.dkim.key": {
 		{Ref: "RFC 6376 §3.6.1", URL: "https://www.rfc-editor.org/rfc/rfc6376#section-3.6.1", Quote: "An empty value means that this public key has been revoked"},
@@ -131,6 +135,7 @@ var sources = map[string][]Source{
 	},
 	"email.starttls.cert": {
 		{Ref: "RFC 8461 §4.2", URL: "https://www.rfc-editor.org/rfc/rfc8461#section-4.2", Quote: "The certificate presented by the receiving MTA MUST not be expired and MUST chain to a root CA that is trusted by the Sending MTA"},
+		{Ref: "RFC 7672 §1.3.3", URL: "https://www.rfc-editor.org/rfc/rfc7672#section-1.3.3", Quote: "sending MTAs are rarely configured with a comprehensive list of trusted CAs"},
 	},
 	"email.starttls.offered": {
 		{Ref: "RFC 3207", URL: "https://www.rfc-editor.org/rfc/rfc3207", Quote: "allows an SMTP server and client to use TLS (Transport Layer Security) to provide private, authenticated communication over the Internet"},
@@ -144,6 +149,7 @@ var sources = map[string][]Source{
 	},
 	"email.tlsrpt.record": {
 		{Ref: "RFC 8460 §3", URL: "https://www.rfc-editor.org/rfc/rfc8460#section-3", Quote: "records that do not begin with \"v=TLSRPTv1;\" are discarded"},
+		{Ref: "RFC 8460 §1", URL: "https://www.rfc-editor.org/rfc/rfc8460#section-1", Quote: "this document defines a mechanism for sending domains to report on failures"},
 	},
 	"routing.rpki.roa": {
 		{Ref: "RFC 6811 §2", URL: "https://www.rfc-editor.org/rfc/rfc6811#section-2", Quote: "Valid: At least one VRP Matches the Route Prefix"},
@@ -151,13 +157,13 @@ var sources = map[string][]Source{
 		{Ref: "RFC 6811 §2", URL: "https://www.rfc-editor.org/rfc/rfc6811#section-2", Quote: "NotFound: No VRP Covers the Route Prefix"},
 	},
 	"transport.cert.chain": {
-		{Ref: "RFC 5280", URL: "https://www.rfc-editor.org/rfc/rfc5280", Quote: "An algorithm for X.509 certification path validation is described"},
+		{Ref: "RFC 5280 §6.1", URL: "https://www.rfc-editor.org/rfc/rfc5280#section-6.1", Quote: "path validation process verifies, among other things, that a prospective certification path"},
 	},
 	"transport.cert.hostname": {
 		{Ref: "RFC 9525 §1.5", URL: "https://www.rfc-editor.org/rfc/rfc9525#section-1.5", Quote: "DNS-ID: A subjectAltName entry of type dNSName"},
 	},
 	"transport.cert.validity": {
-		{Ref: "RFC 5280 §4.1.2.5", URL: "https://www.rfc-editor.org/rfc/rfc5280#section-4.1.2.5", Quote: "Both notBefore and notAfter may be encoded as UTCTime or GeneralizedTime"},
+		{Ref: "RFC 5280 §6.1.3", URL: "https://www.rfc-editor.org/rfc/rfc5280#section-6.1.3", Quote: "The certificate validity period includes the current time"},
 	},
 	"transport.hsts.header": {
 		{Ref: "RFC 6797 §6.1.1", URL: "https://www.rfc-editor.org/rfc/rfc6797#section-6.1.1", Quote: "The REQUIRED \"max-age\" directive specifies the number of seconds"},
@@ -177,6 +183,8 @@ var sources = map[string][]Source{
 	"transport.tls.weakciphers": {
 		{Ref: "RFC 7465 §2", URL: "https://www.rfc-editor.org/rfc/rfc7465#section-2", Quote: "TLS servers MUST NOT select an RC4 cipher suite"},
 		{Ref: "RFC 9325 §4.1", URL: "https://www.rfc-editor.org/rfc/rfc9325#section-4.1", Quote: "MUST NOT negotiate the cipher suites with NULL encryption"},
+		{Ref: "RFC 9325 §4.1", URL: "https://www.rfc-editor.org/rfc/rfc9325#section-4.1", Quote: "MUST NOT negotiate cipher suites offering less than 112 bits of security"},
+		{Ref: "RFC 9325 §4.1", URL: "https://www.rfc-editor.org/rfc/rfc9325#section-4.1", Quote: "SHOULD NOT negotiate cipher suites that use algorithms offering less than 128 bits of security"},
 	},
 }
 
@@ -198,7 +206,6 @@ var (
 		Manual: true,
 	}
 	srcRIPEstat = Source{Ref: "RIPE NCC, RIPEstat Data API (network-info, maxmind-geo-lite)", RefEN: "RIPE NCC, RIPEstat Data API (network-info, maxmind-geo-lite)", URL: "https://stat.ripe.net/docs/02.data-api/", Manual: true}
-	srcCymru    = Source{Ref: "Team Cymru, IP to ASN mapping (consulta por DNS: origin.asn.cymru.com)", RefEN: "Team Cymru, IP to ASN mapping (DNS query: origin.asn.cymru.com)", URL: "https://www.team-cymru.com/ip-asn-mapping", Manual: true}
 	srcRIPERPKI = Source{Ref: "RIPE NCC, RIPEstat Data API, rpki-validation", RefEN: "RIPE NCC, RIPEstat Data API, rpki-validation", URL: "https://stat.ripe.net/docs/02.data-api/rpki-validation.html", Manual: true}
 )
 
@@ -207,21 +214,27 @@ var (
 // changes between the Directive (h) and the Portuguese Decree-Law (g).
 var (
 	legalDL = Source{
-		Ref: "Decreto-Lei n.º 125/2025, art. 27.º, n.º 1, al. g)", RefEN: "Decree-Law no. 125/2025, art. 27(1)(g)",
+		Ref: "Regime jurídico da cibersegurança (anexo ao Decreto-Lei n.º 125/2025), art. 27.º, n.º 1, al. g)", RefEN: "Cybersecurity legal regime (annex to Decree-Law no. 125/2025), art. 27(1)(g)",
 		URL:    "https://diariodarepublica.pt/dr/detalhe/decreto-lei/125-2025-962603401",
 		Quote:  "Políticas e procedimentos relativos à utilização de criptografia e, se for caso disso, de cifragem",
 		Manual: true,
+		// Art. 27(1) names essential and important entities. Public relevant entities
+		// (art. 7(1)) follow arts. 26(7) and 33, which do not send them to art. 27.
+		Scope: ScopeEEI,
 	}
 	legalNIS2 = Source{
 		Ref: "Diretiva (UE) 2022/2555 (NIS2), art. 21.º, n.º 2, al. h)", RefEN: "Directive (EU) 2022/2555 (NIS2), art. 21(2)(h)",
 		URL:    "https://eur-lex.europa.eu/eli/dir/2022/2555/oj/por",
 		Quote:  "Políticas e procedimentos relativos à utilização de criptografia e, se for caso disso, de cifragem",
 		Manual: true,
+		// Art. 21(1) addresses essential and important entities, as art. 27 of the
+		// regime does, so the same profile rule applies. This is our reading.
+		Scope: ScopeEEI,
 	}
 	legalReg2690 = Source{
 		Ref: "Regulamento de Execução (UE) 2024/2690, anexo, ponto 9.2, al. a) (só para as entidades por ele abrangidas)", RefEN: "Implementing Regulation (EU) 2024/2690, annex, point 9.2(a) (only for the entities it covers)",
 		URL:    "https://eur-lex.europa.eu/eli/reg_impl/2024/2690/oj/por",
-		Quote:  "o tipo, a força e a qualidade das medidas criptográficas necessárias para proteger os ativos das referidas entidades, incluindo os dados inativos e os dados em trânsito",
+		Quote:  "Em conformidade com a classificação de ativos das entidades pertinentes, o tipo, a força e a qualidade das medidas criptográficas necessárias para proteger os ativos das referidas entidades, incluindo os dados inativos e os dados em trânsito",
 		Manual: true,
 		Scope:  ScopeReg2690,
 	}
@@ -232,22 +245,26 @@ func init() {
 	sources["transport.tls.inventory"] = []Source{srcIANASuites}
 	sources["transport.cert.key"] = []Source{srcMozillaKey}
 	sources["transport.cert.signature"] = []Source{srcMozillaSig}
-	sources["transport.cert.lifetime"] = []Source{srcCABFLife}
+	sources["transport.cert.lifetime"] = []Source{srcCABFLife, {
+		Ref: "RFC 5280 §4.1.2.5", URL: "https://www.rfc-editor.org/rfc/rfc5280#section-4.1.2.5",
+		Quote: "The validity period for a certificate is the period of time from notBefore through notAfter, inclusive",
+	}}
 	sources["transport.csp.header"] = []Source{srcCSP}
-	sources["routing.origin"] = []Source{srcCymru, srcRIPEstat}
+	sources["routing.origin"] = []Source{srcRIPEstat}
 	sources["routing.geo"] = []Source{srcRIPEstat}
 	sources["routing.rpki.roa"] = append(sources["routing.rpki.roa"], srcRIPERPKI)
 }
 
 // Regulamento de Execução (UE) 2024/2690, anexo, ponto 6.7.2. It applies directly to the
-// "entidades pertinentes" of its article 1 (DNS service providers, TLD registries, cloud,
-// data centres, CDNs, managed services, online platforms, trust services), not to every
-// entity: the Ref says so and the report repeats it.
+// "entidades pertinentes" of its article 1 (DNS service providers, TLD name registries, cloud computing,
+// data centre, content delivery network, managed service and managed security service providers,
+// online marketplaces, online search engines, social networking platforms and trust service providers),
+// not to every entity: the Ref says so and the report repeats it.
 var (
 	legalReg2690Mail = Source{
 		Ref: "Regulamento de Execução (UE) 2024/2690, anexo, ponto 6.7.2, al. k) (só para as entidades por ele abrangidas)", RefEN: "Implementing Regulation (EU) 2024/2690, annex, point 6.7.2(k) (only for the entities it covers)",
 		URL:    "https://eur-lex.europa.eu/eli/reg_impl/2024/2690/oj/por",
-		Quote:  "Adotam um plano de execução para a implantação de normas modernas, internacionalmente acordadas e interoperáveis em matéria de comunicações por correio eletrónico",
+		Quote:  "Adotam um plano de execução para a implantação de normas modernas, internacionalmente acordadas e interoperáveis em matéria de comunicações por correio eletrónico, de modo a proteger tais comunicações e a atenuar as vulnerabilidades associadas às ameaças relacionadas com o correio eletrónico, e estabelecem medidas para acelerar essa implantação",
 		Manual: true,
 		Scope:  ScopeReg2690,
 	}
@@ -262,22 +279,22 @@ var (
 
 const enisaURL = "https://www.enisa.europa.eu/sites/default/files/2025-06/ENISA_Technical_implementation_guidance_on_cybersecurity_risk_management_measures_version_1.0.pdf"
 
-// ENISA guidance for point 6.7.2 (p. 96-97). Indicative and non-binding.
+// ENISA guidance for point 6.7.2 (printed pages 95-96, pages 96-97 of the PDF). Indicative and non-binding.
 var (
 	guideMail = Source{
-		Ref: "ENISA, Technical Implementation Guidance v1.0 (junho de 2025), p. 96, orientação indicativa e não vinculativa", RefEN: "ENISA, Technical Implementation Guidance v1.0 (June 2025), p. 96, indicative and non-binding guidance",
+		Ref: "ENISA, Technical Implementation Guidance v1.0 (junho de 2025), p. 95 (96 do PDF), orientação indicativa e não vinculativa", RefEN: "ENISA, Technical Implementation Guidance v1.0 (June 2025), p. 95 (page 96 of the PDF), indicative and non-binding guidance",
 		URL:    enisaURL,
-		Quote:  "standards such as Start transport layer security (STARTTLS), DNS-based authentication of named entities (DANE)",
+		Quote:  "standards such as Start transport layer security (STARTTLS), DNS-based authentication of named entities (DANE), domain-based message authentication, reporting and& conformance (DMARC), DomainKeys identified mail (DKIM) and sender policy framework",
 		Manual: true,
 	}
 	guideDNS = Source{
-		Ref: "ENISA, Technical Implementation Guidance v1.0 (junho de 2025), p. 96, orientação indicativa e não vinculativa", RefEN: "ENISA, Technical Implementation Guidance v1.0 (June 2025), p. 96, indicative and non-binding guidance",
+		Ref: "ENISA, Technical Implementation Guidance v1.0 (junho de 2025), p. 95 (96 do PDF), orientação indicativa e não vinculativa", RefEN: "ENISA, Technical Implementation Guidance v1.0 (June 2025), p. 95 (page 96 of the PDF), indicative and non-binding guidance",
 		URL:    enisaURL,
 		Quote:  "Consider DNS security good practices",
 		Manual: true,
 	}
 	guideBGP = Source{
-		Ref: "ENISA, Technical Implementation Guidance v1.0 (junho de 2025), p. 97, orientação indicativa e não vinculativa", RefEN: "ENISA, Technical Implementation Guidance v1.0 (June 2025), p. 97, indicative and non-binding guidance",
+		Ref: "ENISA, Technical Implementation Guidance v1.0 (junho de 2025), p. 96 (97 do PDF), orientação indicativa e não vinculativa", RefEN: "ENISA, Technical Implementation Guidance v1.0 (June 2025), p. 96 (page 97 of the PDF), indicative and non-binding guidance",
 		URL:    enisaURL,
 		Quote:  "Consider Border Gateway Protocol (BGP)",
 		Manual: true,
@@ -291,35 +308,59 @@ var guidance = map[string][]Source{}
 // de conformidade (Básico, Substancial, Elevado: cumulativos). The level that applies comes from the
 // entity's risk matrix (annex II), which an external scan cannot know; every Ref says so.
 var (
+	legalCNCSTransitBasicMeasure = Source{
+		Ref:    "Regulamento (CNCS) n.º 756/2026, anexo III, nível Básico, controlo PR.SD-2, medida (p. 71; o nível aplicável depende da matriz de risco da entidade)",
+		RefEN:  "CNCS Regulation no. 756/2026, annex III, Basic level, control PR.SD-2, measure (p. 71; the applicable level depends on the entity's risk matrix)",
+		URL:    "https://diariodarepublica.pt/dr/detalhe/regulamento/756-2026-1134399056",
+		Quote:  "A entidade deve implementar mecanismos criptográficos para o acesso aos dados e informação considerada crítica/ sensível",
+		Manual: true,
+		Scope:  ScopeEEI,
+	}
 	legalCNCSTransitBasic = Source{
-		Ref:    "Regulamento (CNCS) n.º 756/2026, anexo III, nível Básico, controlo PR.SD-2 (p. 71; o nível aplicável depende da matriz de risco da entidade)",
-		RefEN:  "CNCS Regulation no. 756/2026, annex III, Basic level, control PR.SD-2 (p. 71; the applicable level depends on the entity's risk matrix)",
+		Ref:    "Regulamento (CNCS) n.º 756/2026, anexo III, nível Básico, controlo PR.SD-2, critério de verificação (p. 71; o nível aplicável depende da matriz de risco da entidade)",
+		RefEN:  "CNCS Regulation no. 756/2026, annex III, Basic level, control PR.SD-2, verification criterion (p. 71; the applicable level depends on the entity's risk matrix)",
 		URL:    "https://diariodarepublica.pt/dr/detalhe/regulamento/756-2026-1134399056",
 		Quote:  "Evidência técnica da implementação de mecanismos criptográficos para os dados em trânsito",
 		Manual: true,
 		Scope:  ScopeEEI,
 	}
 	legalCNCSTransitHigh = Source{
-		Ref:    "Regulamento (CNCS) n.º 756/2026, anexo III, nível Elevado, controlo PR.SD-2 (p. 82; o nível aplicável depende da matriz de risco da entidade)",
-		RefEN:  "CNCS Regulation no. 756/2026, annex III, High level, control PR.SD-2 (p. 82; the applicable level depends on the entity's risk matrix)",
+		Ref:    "Regulamento (CNCS) n.º 756/2026, anexo III, nível Elevado, controlo PR.SD-2, medida (p. 82; o nível aplicável depende da matriz de risco da entidade)",
+		RefEN:  "CNCS Regulation no. 756/2026, annex III, High level, control PR.SD-2, measure (p. 82; the applicable level depends on the entity's risk matrix)",
 		URL:    "https://diariodarepublica.pt/dr/detalhe/regulamento/756-2026-1134399056",
-		Quote:  "A entidade deve implementar controlos de segurança que garantam a confidencialidade e integridade da informação em trânsito, consoante a sua classificação, para todos os fluxos de dados e interfaces de comunicação para o exterior",
+		Quote:  "A entidade deve implementar controlos de segurança que garantam a confidencialidade e integridade da informação em trânsito, consoante a sua classificação, para todos os fluxos de dados e interfaces de comunicação para o exterior, de acordo com a Política de Classificação e Gestão de Dados, incluindo quando há recurso a suportes de armazenamento amovíveis",
 		Manual: true,
 		Scope:  ScopeEEI,
 	}
 	legalCNCSPEWGroupB = Source{
-		Ref:    "Regulamento (CNCS) n.º 756/2026, anexo IV, grupo B, controlo T.PEW (p. 86; só para entidades públicas relevantes, não para as entidades essenciais e importantes do anexo III)",
-		RefEN:  "CNCS Regulation no. 756/2026, annex IV, group B, control T.PEW (p. 86; only for public relevant entities, not for the essential and important entities of annex III)",
+		Ref:    "Regulamento (CNCS) n.º 756/2026, anexo IV, grupo B, controlo T.PEW, critério de verificação (p. 86; só para entidades públicas relevantes, não para as entidades essenciais e importantes do anexo III)",
+		RefEN:  "CNCS Regulation no. 756/2026, annex IV, group B, control T.PEW, verification criterion (p. 86; only for public relevant entities, not for the essential and important entities of annex III)",
 		URL:    "https://diariodarepublica.pt/dr/detalhe/regulamento/756-2026-1134399056",
 		Quote:  "Evidência técnica da implementação de mecanismos de segurança para autenticação do correio eletrónico e utilização de protocolos seguros e certificados digitais nas páginas de Internet",
 		Manual: true,
 		Scope:  ScopePublic,
 	}
 	legalCNCSPEWGroupA = Source{
-		Ref:    "Regulamento (CNCS) n.º 756/2026, anexo IV, grupo A, controlo T.PEW (p. 88; só para entidades públicas relevantes, não para as entidades essenciais e importantes do anexo III; o grupo A cumpre também o grupo B)",
-		RefEN:  "CNCS Regulation no. 756/2026, annex IV, group A, control T.PEW (p. 88; only for public relevant entities, not for the essential and important entities of annex III; group A also meets group B)",
+		Ref:    "Regulamento (CNCS) n.º 756/2026, anexo IV, grupo A, controlo T.PEW, critério de verificação (p. 88; só para entidades públicas relevantes, não para as entidades essenciais e importantes do anexo III; o grupo A aplica também o grupo B)",
+		RefEN:  "CNCS Regulation no. 756/2026, annex IV, group A, control T.PEW, verification criterion (p. 88; only for public relevant entities, not for the essential and important entities of annex III; group A must also apply group B)",
 		URL:    "https://diariodarepublica.pt/dr/detalhe/regulamento/756-2026-1134399056",
 		Quote:  "Evidência técnica da implementação de mecanismos de segurança para autenticação e validação do correio eletrónico e utilização de protocolos seguros, certificados digitais e configuração dos cabeçalhos de segurança nas páginas de Internet",
+		Manual: true,
+		Scope:  ScopePublic,
+	}
+	legalCNCSPEWMeasureB = Source{
+		Ref:    "Regulamento (CNCS) n.º 756/2026, anexo IV, grupo B, controlo T.PEW, medida (p. 86; só para entidades públicas relevantes, não para as entidades essenciais e importantes do anexo III; enquadramento interpretativo)",
+		RefEN:  "CNCS Regulation no. 756/2026, annex IV, group B, control T.PEW, measure (p. 86; only for public relevant entities, not for the essential and important entities of annex III; interpretive framing)",
+		URL:    "https://diariodarepublica.pt/dr/detalhe/regulamento/756-2026-1134399056",
+		Quote:  "A entidade deve garantir que aplica as melhores práticas a nível de segurança de correio eletrónico e páginas de Internet",
+		Manual: true,
+		Scope:  ScopePublic,
+	}
+	legalCNCSPEWMeasureA = Source{
+		Ref:    "Regulamento (CNCS) n.º 756/2026, anexo IV, grupo A, controlo T.PEW, medida (p. 88; só para entidades públicas relevantes, não para as entidades essenciais e importantes do anexo III; o grupo A aplica também o grupo B; enquadramento interpretativo)",
+		RefEN:  "CNCS Regulation no. 756/2026, annex IV, group A, control T.PEW, measure (p. 88; only for public relevant entities, not for the essential and important entities of annex III; group A must also apply group B; interpretive framing)",
+		URL:    "https://diariodarepublica.pt/dr/detalhe/regulamento/756-2026-1134399056",
+		Quote:  "A entidade deve garantir que são aplicadas as melhores práticas a nível de segurança de correio eletrónico e páginas de Internet",
 		Manual: true,
 		Scope:  ScopePublic,
 	}
@@ -327,7 +368,7 @@ var (
 		Ref:    "Regulamento (CNCS) n.º 756/2026, anexo III, nível Elevado, controlo PR.SP-1 (p. 83; o nível aplicável depende da matriz de risco da entidade; enquadramento interpretativo)",
 		RefEN:  "CNCS Regulation no. 756/2026, annex III, High level, control PR.SP-1 (p. 83; the applicable level depends on the entity's risk matrix; interpretive framing)",
 		URL:    "https://diariodarepublica.pt/dr/detalhe/regulamento/756-2026-1134399056",
-		Quote:  "desativar todos os protocolos, portos e serviços desnecessários",
+		Quote:  "A entidade deve configurar os seus sistemas críticos com base no princípio de funcionalidades mínimas e desativar todos os protocolos, portos e serviços desnecessários",
 		Manual: true,
 		Scope:  ScopeEEI,
 	}
@@ -342,7 +383,7 @@ func mapCNCSAnnexIII() {
 		"email.starttls.offered", "email.starttls.tls", "email.starttls.cert", "email.mtasts.mode", "email.mtasts.fetch",
 		"email.dane.tlsa", "email.dane.match",
 	} {
-		legal[id] = appendUnique(appendUnique(legal[id], legalCNCSTransitBasic), legalCNCSTransitHigh)
+		legal[id] = appendUnique(appendUnique(appendUnique(legal[id], legalCNCSTransitBasicMeasure), legalCNCSTransitBasic), legalCNCSTransitHigh)
 	}
 	legal["transport.tls.legacy"] = appendUnique(legal["transport.tls.legacy"], legalCNCSProtocols)
 }
@@ -361,6 +402,15 @@ func mapCNCSAnnexIV() {
 	}
 	for _, id := range []string{"transport.hsts.header", "transport.csp.header"} {
 		legal[id] = appendUnique(legal[id], legalCNCSPEWGroupA)
+	}
+	// Mail protected in transit: the verification criterion does not speak of it,
+	// the measure names mail security without saying which practices. Citing it
+	// is the project's reading.
+	for _, id := range []string{
+		"email.starttls.offered", "email.starttls.tls", "email.starttls.cert",
+		"email.mtasts.record", "email.mtasts.mode", "email.mtasts.fetch", "email.dane.tlsa", "email.dane.match",
+	} {
+		legal[id] = appendUnique(appendUnique(legal[id], legalCNCSPEWMeasureB), legalCNCSPEWMeasureA)
 	}
 }
 
@@ -427,14 +477,50 @@ func init() {
 	mapCNCSAnnexIV()
 }
 
-// SupplierAssessmentSource frames the supplier report: GR.CA-7 asks the entity to assess the
-// cybersecurity of its suppliers. A passive scan of a supplier's domain is one input to that
-// assessment, not the assessment. It is not attached to any finding.
-var SupplierAssessmentSource = Source{
-	Ref:    "Regulamento (CNCS) n.º 756/2026, anexo III, nível Elevado, controlo GR.CA-7 (p. 80; o nível aplicável depende da matriz de risco da entidade; enquadramento interpretativo)",
-	RefEN:  "CNCS Regulation no. 756/2026, annex III, High level, control GR.CA-7 (p. 80; the applicable level depends on the entity's risk matrix; interpretive framing)",
-	URL:    "https://diariodarepublica.pt/dr/detalhe/regulamento/756-2026-1134399056",
-	Quote:  "A entidade deve realizar avaliações da cibersegurança dos seus fornecedores em conformidade com o nível de exigência requerido",
-	Manual: true,
-	Scope:  ScopeEEI,
+// SupplierAssessmentSources frame the supplier report. For essential and important entities, GR.CA-7
+// asks to deal with the cybersecurity risk of the supply chain, with one measure per compliance level
+// (the levels are cumulative). Public relevant entities have O.PSF in annex IV, one measure per group.
+// A passive scan of a supplier's domain is at most one input to them. They are not attached to any
+// finding.
+var SupplierAssessmentSources = []Source{
+	{
+		Ref:    "Regulamento (CNCS) n.º 756/2026, anexo III, nível Básico, controlo GR.CA-7 (p. 69; o nível aplicável depende da matriz de risco da entidade; enquadramento interpretativo)",
+		RefEN:  "CNCS Regulation no. 756/2026, annex III, Basic level, control GR.CA-7 (p. 69; the applicable level depends on the entity's risk matrix; interpretive framing)",
+		URL:    "https://diariodarepublica.pt/dr/detalhe/regulamento/756-2026-1134399056",
+		Quote:  "A entidade deve efetuar avaliações do risco da cadeia de abastecimento pelo menos uma vez por ano ou sempre que relevante",
+		Manual: true,
+		Scope:  ScopeEEI,
+	},
+	{
+		Ref:    "Regulamento (CNCS) n.º 756/2026, anexo III, nível Substancial, controlo GR.CA-7 (p. 75; o nível aplicável depende da matriz de risco da entidade; enquadramento interpretativo)",
+		RefEN:  "CNCS Regulation no. 756/2026, annex III, Substantial level, control GR.CA-7 (p. 75; the applicable level depends on the entity's risk matrix; interpretive framing)",
+		URL:    "https://diariodarepublica.pt/dr/detalhe/regulamento/756-2026-1134399056",
+		Quote:  "A entidade deve mitigar os riscos identificados durante o processo de avaliação do risco da cadeia de abastecimento",
+		Manual: true,
+		Scope:  ScopeEEI,
+	},
+	{
+		Ref:    "Regulamento (CNCS) n.º 756/2026, anexo III, nível Elevado, controlo GR.CA-7 (p. 80; o nível aplicável depende da matriz de risco da entidade; enquadramento interpretativo)",
+		RefEN:  "CNCS Regulation no. 756/2026, annex III, High level, control GR.CA-7 (p. 80; the applicable level depends on the entity's risk matrix; interpretive framing)",
+		URL:    "https://diariodarepublica.pt/dr/detalhe/regulamento/756-2026-1134399056",
+		Quote:  "A entidade deve realizar avaliações da cibersegurança dos seus fornecedores em conformidade com o nível de exigência requerido",
+		Manual: true,
+		Scope:  ScopeEEI,
+	},
+	{
+		Ref:    "Regulamento (CNCS) n.º 756/2026, anexo IV, grupo B, controlo O.PSF (p. 86; só para entidades públicas relevantes, não para as entidades essenciais e importantes do anexo III; enquadramento interpretativo)",
+		RefEN:  "CNCS Regulation no. 756/2026, annex IV, group B, control O.PSF (p. 86; only for public relevant entities, not for the essential and important entities of annex III; interpretive framing)",
+		URL:    "https://diariodarepublica.pt/dr/detalhe/regulamento/756-2026-1134399056",
+		Quote:  "A entidade deve inventariar os fornecedores com acesso a sistemas de informação e obter contactos para notificação de incidentes de cibersegurança",
+		Manual: true,
+		Scope:  ScopePublic,
+	},
+	{
+		Ref:    "Regulamento (CNCS) n.º 756/2026, anexo IV, grupo A, controlo O.PSF (p. 88; só para entidades públicas relevantes, não para as entidades essenciais e importantes do anexo III; o grupo A aplica também o grupo B; enquadramento interpretativo)",
+		RefEN:  "CNCS Regulation no. 756/2026, annex IV, group A, control O.PSF (p. 88; only for public relevant entities, not for the essential and important entities of annex III; group A must also apply group B; interpretive framing)",
+		URL:    "https://diariodarepublica.pt/dr/detalhe/regulamento/756-2026-1134399056",
+		Quote:  "A entidade deve definir e implementar uma Política de Segurança de Fornecedores que determine os mecanismos de avaliação de risco da cadeia de abastecimento e os critérios de aceitação",
+		Manual: true,
+		Scope:  ScopePublic,
+	},
 }

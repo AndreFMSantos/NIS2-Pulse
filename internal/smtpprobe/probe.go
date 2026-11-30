@@ -22,6 +22,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/AndreFMSantos/NIS2-Pulse/internal/catalog/message"
 )
 
 const (
@@ -56,7 +58,24 @@ func (e *ReplyError) Error() string {
 }
 
 // ProtocolError means the bytes received were not a valid SMTP reply.
-type ProtocolError struct{ Msg string }
+type ProtocolError struct {
+	Msg string
+	// Why is Msg as a message that reports can translate.
+	Why message.Msg
+}
+
+func protocolError(reason *message.Template) *ProtocolError {
+	why := reason.With()
+	return &ProtocolError{Msg: why.String(), Why: why}
+}
+
+// Explanation is Msg as a message that reports can translate.
+func (e *ProtocolError) Explanation() message.Msg {
+	if e.Why.IsZero() {
+		return message.Verbatim(e.Msg)
+	}
+	return e.Why
+}
 
 func (e *ProtocolError) Error() string { return "not a valid SMTP reply: " + e.Msg }
 
@@ -163,17 +182,17 @@ func readReply(conn net.Conn) (code int, texts []string, err error) {
 		}
 		total += len(line) + 2
 		if total > maxReplyBytes {
-			return 0, nil, &ProtocolError{Msg: "the reply is longer than 8 KiB"}
+			return 0, nil, protocolError(message.SMTPReplyTooLong)
 		}
 		if len(line) < 3 {
-			return 0, nil, &ProtocolError{Msg: "line shorter than a reply code"}
+			return 0, nil, protocolError(message.SMTPLineTooShort)
 		}
 		c, cerr := strconv.Atoi(line[:3])
 		if cerr != nil || c < 100 || c > 599 {
-			return 0, nil, &ProtocolError{Msg: "the line does not start with a three-digit code"}
+			return 0, nil, protocolError(message.SMTPNoCode)
 		}
 		if len(texts) > 0 && c != code {
-			return 0, nil, &ProtocolError{Msg: "the lines of one reply carry different codes"}
+			return 0, nil, protocolError(message.SMTPMixedCodes)
 		}
 		code = c
 		last := true
@@ -184,7 +203,7 @@ func readReply(conn net.Conn) (code int, texts []string, err error) {
 			case '-':
 				last = false
 			default:
-				return 0, nil, &ProtocolError{Msg: "the code is not followed by a space or a hyphen"}
+				return 0, nil, protocolError(message.SMTPBadSeparator)
 			}
 			text = line[4:]
 		}
@@ -193,7 +212,7 @@ func readReply(conn net.Conn) (code int, texts []string, err error) {
 			return code, texts, nil
 		}
 		if len(texts) >= maxReplyLines {
-			return 0, nil, &ProtocolError{Msg: "more than 64 lines in one reply"}
+			return 0, nil, protocolError(message.SMTPTooManyLines)
 		}
 	}
 }
@@ -210,7 +229,7 @@ func readLine(conn net.Conn) (string, error) {
 				return string(buf[:len(buf)-2]), nil
 			}
 			if len(buf) > maxLineBytes {
-				return "", &ProtocolError{Msg: "a line is longer than 1024 bytes"}
+				return "", protocolError(message.SMTPLineTooLong)
 			}
 		}
 		if err != nil {

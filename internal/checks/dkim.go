@@ -5,11 +5,11 @@ import (
 	"crypto/x509/pkix"
 	"encoding/asn1"
 	"encoding/base64"
-	"errors"
 	"fmt"
 	"math/big"
 	"strings"
 
+	"github.com/AndreFMSantos/NIS2-Pulse/internal/catalog/message"
 	"github.com/AndreFMSantos/NIS2-Pulse/internal/engine"
 	"github.com/AndreFMSantos/NIS2-Pulse/internal/finding"
 )
@@ -43,14 +43,11 @@ func (DKIM) Tier() finding.Tier { return finding.TierPassive }
 func (c DKIM) Run(ctx context.Context, t engine.Target, d engine.Deps) []finding.Finding {
 	selectors := normalizeSelectors(c.Selectors)
 	if len(selectors) == 0 {
-		return []finding.Finding{finding.Unknown(idDKIMKey, finding.AreaEmail, finding.TierPassive,
-			"no DKIM selector given (--dkim-selector): selectors cannot be discovered from DNS, "+
-				"find yours in the s= tag of the DKIM-Signature header of a message the domain sent")}
+		return []finding.Finding{finding.Unknown(idDKIMKey, finding.AreaEmail, finding.TierPassive, message.DKIMNoSelector.With())}
 	}
 
 	if len(selectors) > MaxDKIMSelectors {
-		return []finding.Finding{finding.Unknown(idDKIMKey, finding.AreaEmail, finding.TierPassive,
-			fmt.Sprintf("too many DKIM selectors (%d): at most %d are checked per scan", len(selectors), MaxDKIMSelectors))}
+		return []finding.Finding{finding.Unknown(idDKIMKey, finding.AreaEmail, finding.TierPassive, message.DKIMTooManySelectors.With(len(selectors), MaxDKIMSelectors))}
 	}
 
 	var out []finding.Finding
@@ -96,10 +93,11 @@ func validSelector(s string) bool {
 	return true
 }
 
-func dkimFinding(id string, status finding.Status, sev finding.Severity, selector, detail string, evidence ...string) finding.Finding {
+func dkimFinding(id string, status finding.Status, sev finding.Severity, selector string, why message.Msg, evidence ...string) finding.Finding {
 	f := finding.Finding{ID: id, Area: finding.AreaEmail, Tier: finding.TierPassive,
-		Status: status, Severity: sev, Detail: detail,
+		Status: status, Severity: sev,
 		Evidence: append([]string{"selector=" + selector}, evidence...)}
+	f.Explain(why)
 	if status != finding.StatusUnknown {
 		f.Fixer = finding.FixerOrganization
 	}
@@ -107,68 +105,68 @@ func dkimFinding(id string, status finding.Status, sev finding.Severity, selecto
 }
 
 func (DKIM) checkSelector(ctx context.Context, t engine.Target, d engine.Deps, sel string) []finding.Finding {
-	unknown := func(detail string) []finding.Finding {
-		return []finding.Finding{dkimFinding(idDKIMKey, finding.StatusUnknown, "", sel, detail)}
+	unknown := func(why message.Msg) []finding.Finding {
+		return []finding.Finding{dkimFinding(idDKIMKey, finding.StatusUnknown, "", sel, why)}
 	}
-	fail := func(detail string, evidence ...string) []finding.Finding {
-		return []finding.Finding{dkimFinding(idDKIMKey, finding.StatusFail, finding.SeverityHigh, sel, detail, evidence...)}
+	fail := func(why message.Msg, evidence ...string) []finding.Finding {
+		return []finding.Finding{dkimFinding(idDKIMKey, finding.StatusFail, finding.SeverityHigh, sel, why, evidence...)}
 	}
 
 	if !validSelector(sel) {
-		return unknown(fmt.Sprintf("invalid selector %q: use letters, digits, hyphens and dots", sel))
+		return unknown(message.DKIMInvalidSelector.With(sel))
 	}
 	name := sel + "._domainkey." + t.Domain
 
 	recs, err := lookupTXT(ctx, d.DNS, name)
 	if err != nil {
-		return unknown(err.Error())
+		return unknown(message.FromError(err))
 	}
 	switch len(recs) {
 	case 0:
-		return fail("no DKIM key published at " + name + ": mail signed with this selector cannot be verified")
+		return fail(message.DKIMNoKey.With(name))
 	case 1:
 	default:
-		return fail("several TXT records at "+name+": a DKIM key must be a single record", recs...)
+		return fail(message.DKIMSeveralRecords.With(name), recs...)
 	}
 	rec := recs[0]
 	tags := parseDKIM(rec)
 
 	if v, ok := tags["v"]; ok && v != "DKIM1" {
-		return fail(fmt.Sprintf("the v tag is %q, expected DKIM1", v), rec)
+		return fail(message.DKIMBadVersion.With(v), rec)
 	}
 	keyType := strings.ToLower(tags["k"])
 	if keyType == "" {
 		keyType = "rsa" // RFC 6376 §3.6.1: the default key type
 	}
 	if keyType != "rsa" && keyType != "ed25519" {
-		return fail(fmt.Sprintf("unsupported key type k=%s (expected rsa or ed25519)", keyType), rec)
+		return fail(message.DKIMBadKeyType.With(keyType), rec)
 	}
 
 	p, ok := tags["p"]
 	if !ok {
-		return fail("the record has no p tag, so it carries no public key", rec)
+		return fail(message.DKIMNoPTag.With(), rec)
 	}
 	if p == "" {
-		return fail("the key is revoked (empty p tag): mail signed with it fails verification", rec)
+		return fail(message.DKIMRevoked.With(), rec)
 	}
 	raw, err := base64.StdEncoding.DecodeString(p)
 	if err != nil {
-		return fail("the p tag is not valid base64", rec)
+		return fail(message.DKIMBadBase64.With(), rec)
 	}
 
 	strength, err := assessKey(keyType, raw, sel)
 	if err != nil {
-		return fail(err.Error(), rec)
+		return fail(message.FromError(err), rec)
 	}
 
-	key := dkimFinding(idDKIMKey, finding.StatusPass, finding.SeverityHigh, sel, "", rec)
+	key := dkimFinding(idDKIMKey, finding.StatusPass, finding.SeverityHigh, sel, message.Msg{}, rec)
 	switch {
 	case onlySHA1(tags["h"]):
 		key.Status = finding.StatusFail
-		key.Detail = "h=" + tags["h"] + " allows only SHA-1, which receivers must not accept (RFC 8301)"
+		key.Explain(message.DKIMOnlySHA1.With(tags["h"]))
 	case strings.Contains(strings.ToLower(tags["t"]), "y"):
 		key.Status, key.Severity = finding.StatusWarn, finding.SeverityMedium
-		key.Detail = "t=y marks the key as being tested: verifiers must not treat a failed signature as an error, so it protects nothing yet"
+		key.Explain(message.DKIMTesting.With())
 	}
 	return []finding.Finding{key, strength}
 }
@@ -215,13 +213,13 @@ var oidRSAEncryption = asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 1, 1}
 // encoding/asn1 on purpose: crypto/x509 refuses RSA keys under 1024 bits, which
 // would turn exactly the weak keys we want to report into parse errors.
 func assessKey(keyType string, raw []byte, selector string) (finding.Finding, error) {
-	f := dkimFinding(idDKIMStrength, finding.StatusPass, finding.SeverityMedium, selector, "")
+	f := dkimFinding(idDKIMStrength, finding.StatusPass, finding.SeverityMedium, selector, message.Msg{})
 
 	if keyType == "ed25519" {
 		f.Evidence = append(f.Evidence, "ed25519")
 		if len(raw) != 32 {
 			f.Status, f.Severity = finding.StatusFail, finding.SeverityHigh
-			f.Detail = fmt.Sprintf("an Ed25519 public key is 32 bytes (RFC 8463), this one is %d", len(raw))
+			f.Explain(message.DKIMEd25519Size.With(len(raw)))
 		}
 		return f, nil
 	}
@@ -234,10 +232,10 @@ func assessKey(keyType string, raw []byte, selector string) (finding.Finding, er
 	switch {
 	case bits < 1024:
 		f.Status, f.Severity = finding.StatusFail, finding.SeverityHigh
-		f.Detail = fmt.Sprintf("the RSA modulus is %d bits: keys under 1024 bits can be broken and receivers must not accept them (RFC 8301)", bits)
+		f.Explain(message.DKIMRSATooShort.With(bits))
 	case bits < 2048:
 		f.Status = finding.StatusWarn
-		f.Detail = fmt.Sprintf("the RSA modulus is %d bits: acceptable but below the recommended 2048 bits", bits)
+		f.Explain(message.DKIMRSABelowRecommended.With(bits))
 	}
 	return f, nil
 }
@@ -250,17 +248,17 @@ func rsaModulusBits(der []byte) (int, error) {
 		PublicKey asn1.BitString
 	}
 	if rest, err := asn1.Unmarshal(der, &spki); err != nil || len(rest) > 0 {
-		return 0, errors.New("the p tag is not a valid SubjectPublicKeyInfo")
+		return 0, message.DKIMBadSPKI.Err()
 	}
 	if !spki.Algorithm.Algorithm.Equal(oidRSAEncryption) {
-		return 0, errors.New("the p tag does not hold an RSA public key although k=rsa")
+		return 0, message.DKIMNotRSA.Err()
 	}
 	var pub struct {
 		N *big.Int
 		E *big.Int
 	}
 	if rest, err := asn1.Unmarshal(spki.PublicKey.RightAlign(), &pub); err != nil || len(rest) > 0 || pub.N == nil || pub.N.Sign() <= 0 {
-		return 0, errors.New("the p tag holds a malformed RSA public key")
+		return 0, message.DKIMMalformedRSA.Err()
 	}
 	return pub.N.BitLen(), nil
 }

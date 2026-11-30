@@ -5,11 +5,11 @@ package checks
 
 import (
 	"context"
-	"fmt"
 	"strings"
 
 	"codeberg.org/miekg/dns"
 
+	"github.com/AndreFMSantos/NIS2-Pulse/internal/catalog/message"
 	"github.com/AndreFMSantos/NIS2-Pulse/internal/dnsx"
 )
 
@@ -25,7 +25,7 @@ func lookupMX(ctx context.Context, r dnsx.Resolver, domain string) (hosts []stri
 	switch resp.Rcode {
 	case dns.RcodeSuccess, dns.RcodeNameError:
 	default:
-		return nil, false, fmt.Errorf("resolver returned rcode %d for %s MX", resp.Rcode, domain)
+		return nil, false, message.ResolverRcode.Err(resp.Rcode, domain, "MX")
 	}
 	for _, rr := range resp.Answer {
 		mx, ok := rr.(*dns.MX)
@@ -55,7 +55,7 @@ func lookupTXT(ctx context.Context, r dnsx.Resolver, name string) ([]string, err
 	switch resp.Rcode {
 	case dns.RcodeSuccess, dns.RcodeNameError:
 	default:
-		return nil, fmt.Errorf("resolver returned rcode %d for %s TXT", resp.Rcode, name)
+		return nil, message.ResolverRcode.Err(resp.Rcode, name, "TXT")
 	}
 	var out []string
 	for _, rr := range resp.Answer {

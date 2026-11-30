@@ -145,9 +145,10 @@ func TestAssessTLSReport(t *testing.T) {
 			severity: map[string]finding.Severity{tlsWeak: finding.SeverityHigh},
 		},
 		{
-			name:     "3DES alone is medium",
+			// RFC 9325 section 4.1: below 128 bits is SHOULD NOT; only below 112 is MUST NOT.
+			name:     "3DES alone is a medium warning",
 			accepted: map[uint16][]uint16{v12: ids(t, gcmECDHE, rsa3DES)},
-			want:     map[string]finding.Status{tlsWeak: finding.StatusFail},
+			want:     map[string]finding.Status{tlsWeak: finding.StatusWarn},
 			severity: map[string]finding.Severity{tlsWeak: finding.SeverityMedium},
 		},
 		{

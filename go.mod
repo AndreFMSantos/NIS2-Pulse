@@ -1,6 +1,6 @@
 module github.com/AndreFMSantos/NIS2-Pulse
 
-go 1.27.3
+go 1.27.4
 
 require (
 	codeberg.org/miekg/dns v0.6.130

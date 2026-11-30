@@ -24,9 +24,10 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
-	"fmt"
 	"net"
 	"time"
+
+	"github.com/AndreFMSantos/NIS2-Pulse/internal/catalog/message"
 )
 
 // TrustKind classifies whether the presented chain is trusted.
@@ -51,6 +52,8 @@ const (
 type Trust struct {
 	Kind   TrustKind
 	Detail string
+	// Why is Detail as a message that reports can translate.
+	Why message.Msg
 }
 
 // TimeProblem names a certificate of the chain that is outside its validity.
@@ -228,23 +231,32 @@ func verifyTrust(chain []*x509.Certificate, roots *x509.CertPool, at time.Time) 
 	if errors.As(err, &unknown) {
 		return classifyUnknownAuthority(chain), nil
 	}
-	return Trust{Kind: TrustOther, Detail: err.Error()}, nil
+	return trust(TrustOther, message.Verbatim(err.Error())), nil
 }
 
 func classifyUnknownAuthority(chain []*x509.Certificate) Trust {
 	leaf, top := chain[0], chain[len(chain)-1]
 	switch {
 	case len(chain) == 1 && selfSigned(leaf):
-		return Trust{Kind: TrustSelfSigned, Detail: "the server presents a self-signed certificate: nobody vouches for it"}
+		return trust(TrustSelfSigned, message.TrustSelfSigned.With())
 	case selfSigned(top):
-		return Trust{Kind: TrustUntrustedRoot,
-			Detail: fmt.Sprintf("the chain ends in the root %q, which is not in the trust store", subject(top))}
+		return trust(TrustUntrustedRoot, message.TrustUntrustedRoot.With(subject(top)))
 	case len(chain) == 1:
-		return Trust{Kind: TrustUnknownIssuer,
-			Detail: fmt.Sprintf("the server sends only its own certificate and its issuer %q is not trusted: if the CA is a public one, the server is missing the intermediate certificate in its chain", top.Issuer.CommonName)}
+		return trust(TrustUnknownIssuer, message.TrustLeafOnly.With(top.Issuer.CommonName))
 	}
-	return Trust{Kind: TrustUnknownIssuer,
-		Detail: fmt.Sprintf("the issuer %q of the last certificate sent (%q) is not in the trust store: the server may be missing an intermediate certificate, or the CA is not trusted", top.Issuer.CommonName, subject(top))}
+	return trust(TrustUnknownIssuer, message.TrustUnknownIssuer.With(top.Issuer.CommonName, subject(top)))
+}
+
+func trust(kind TrustKind, why message.Msg) Trust {
+	return Trust{Kind: kind, Detail: why.String(), Why: why}
+}
+
+// Explanation is Detail as a message that reports can translate.
+func (t Trust) Explanation() message.Msg {
+	if t.Why.IsZero() {
+		return message.Verbatim(t.Detail)
+	}
+	return t.Why
 }
 
 // selfSigned reports whether c names itself as issuer and carries a valid

@@ -81,6 +81,25 @@ func TestCAA(t *testing.T) {
 			want: map[string]finding.Status{caaIssue: finding.StatusWarn},
 		},
 		{
+			// RFC 8659 section 4.3: issuewild takes precedence over issue for wildcards.
+			name:   "issue forbids but issuewild authorises wildcards",
+			domain: "example.com",
+			setup: func(f *dnsxtest.Fake) {
+				f.Add(dnsxtest.CAA("example.com", 0, "issue", ";"))
+				f.Add(dnsxtest.CAA("example.com", 0, "issuewild", "letsencrypt.org"))
+			},
+			want: map[string]finding.Status{caaIssue: finding.StatusPass},
+		},
+		{
+			name:   "both forbid: nothing may be issued",
+			domain: "example.com",
+			setup: func(f *dnsxtest.Fake) {
+				f.Add(dnsxtest.CAA("example.com", 0, "issue", ";"))
+				f.Add(dnsxtest.CAA("example.com", 0, "issuewild", ";"))
+			},
+			want: map[string]finding.Status{caaIssue: finding.StatusInfo},
+		},
+		{
 			name:   "climbs to the parent when the name has none",
 			domain: "www.example.com",
 			setup: func(f *dnsxtest.Fake) {
@@ -132,18 +151,51 @@ func TestCAA(t *testing.T) {
 	}
 }
 
-func TestCAAStopsAtTheOrganisationalDomain(t *testing.T) {
+// RFC 8659 section 3: the search climbs up to, but not including, the root.
+func TestCAAClimbsUpToButNotIncludingTheRoot(t *testing.T) {
 	for domain, want := range map[string][]string{
-		"a.b.example.com":    {"a.b.example.com./CAA", "b.example.com./CAA", "example.com./CAA"},
-		"a.example.co.uk":    {"a.example.co.uk./CAA", "example.co.uk./CAA"},
-		"example.com":        {"example.com./CAA"},
-		"www.example.com.br": {"www.example.com.br./CAA", "example.com.br./CAA"},
+		"b.example.com":      {"b.example.com./CAA", "example.com./CAA", "com./CAA"},
+		"a.example.co.uk":    {"a.example.co.uk./CAA", "example.co.uk./CAA", "co.uk./CAA", "uk./CAA"},
+		"example.pt":         {"example.pt./CAA", "pt./CAA"},
+		"www.example.com.br": {"www.example.com.br./CAA", "example.com.br./CAA", "com.br./CAA", "br./CAA"},
 	} {
 		f := dnsxtest.New()
 		_ = run(t, checks.CAA{}, f, domain)
 		got := f.Queries()
 		if strings.Join(got, " ") != strings.Join(want, " ") {
-			t.Errorf("%s: queries = %v, want %v (never ask for the TLD or a public suffix)", domain, got, want)
+			t.Errorf("%s: queries = %v, want %v", domain, got, want)
+		}
+	}
+}
+
+func TestCAAInheritedFromAboveTheOrganisationalDomain(t *testing.T) {
+	f := dnsxtest.New()
+	f.Add(dnsxtest.CAA("pt", 0, "issue", "ca.example.net"))
+	got := run(t, checks.CAA{}, f, "example.pt")
+	wantStatuses(t, got, map[string]finding.Status{caaPresent: finding.StatusPass, caaIssue: finding.StatusPass})
+	if d := get(t, got, caaPresent).Detail; !strings.Contains(d, "found at pt ") {
+		t.Errorf("the finding must say the records come from the parent, got %q", d)
+	}
+}
+
+// What the detail says must match what a CA may do (RFC 8659 sections 4.2 and 4.3).
+func TestCAAIssueDetailCoversWildcards(t *testing.T) {
+	cases := map[string]struct {
+		records   [][2]string
+		want, not string
+	}{
+		"only issuewild":   {[][2]string{{"issuewild", "ca.example.net"}}, "only wildcard certificates are restricted", "no CA is authorised"},
+		"issue ; and wild": {[][2]string{{"issue", ";"}, {"issuewild", "ca.example.net"}}, "only wildcard certificates may be issued", "no CA is authorised"},
+		"both forbid":      {[][2]string{{"issue", ";"}, {"issuewild", ";"}}, "no CA is authorised", "wildcard certificates may be issued"},
+	}
+	for name, c := range cases {
+		f := dnsxtest.New()
+		for _, r := range c.records {
+			f.Add(dnsxtest.CAA("example.com", 0, r[0], r[1]))
+		}
+		d := get(t, run(t, checks.CAA{}, f, "example.com"), caaIssue).Detail
+		if !strings.Contains(d, c.want) || strings.Contains(d, c.not) {
+			t.Errorf("%s: detail = %q, want %q and not %q", name, d, c.want, c.not)
 		}
 	}
 }

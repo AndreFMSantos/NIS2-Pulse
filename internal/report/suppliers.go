@@ -147,7 +147,7 @@ var supplierTexts = map[catalog.Lang]supplierUI{
 		noteScores:    "- As notas (0 a 100) são por área e indicam higiene técnica; **não há nota global**, porque os pesos entre áreas seriam arbitrários. Um fornecedor aparece antes de outro quando a soma dos pontos retirados pelos seus achados é maior. «n/d»: nenhuma verificação da área chegou a um veredito.",
 		noteTransport: "- **Transporte (TLS e HTTP) aparece sempre «n/d»** neste relatório: essas verificações ligam-se aos servidores do domínio e só se fazem com a autorização do titular (`scan --active`). Não são feitas a fornecedores.",
 		noteScope:     "- Só se observou o domínio indicado. A ferramenta não sabe que serviços o fornecedor presta, se usa outros domínios para eles, nem o que diz o contrato: um domínio limpo não prova que o serviço contratado é seguro.",
-		noteFraming:   "- Enquadramento (evidência técnica relacionada com esta disposição; não significa que a entidade cumpre ou incumpre):",
+		noteFraming:   "- Enquadramento (a ligação é uma leitura nossa: evidência técnica que pode relacionar-se com estas disposições; não significa que a entidade cumpre ou incumpre):",
 		areas:         map[finding.Area]string{finding.AreaEmail: "Correio", finding.AreaDNS: "DNS", finding.AreaTransport: "Transporte", finding.AreaRouting: "Encaminhamento"},
 		severities:    map[finding.Severity]string{finding.SeverityCritical: "crítica", finding.SeverityHigh: "alta", finding.SeverityMedium: "média", finding.SeverityLow: "baixa"},
 	},
@@ -163,7 +163,7 @@ var supplierTexts = map[catalog.Lang]supplierUI{
 		noteScores:    "- Scores (0 to 100) are per area and indicate technical hygiene; there is **no global score**, because the weights between areas would be arbitrary. A supplier comes before another when the sum of the points its findings take off is larger. \"n/a\": no check of the area reached a verdict.",
 		noteTransport: "- **Transport (TLS and HTTP) is always \"n/a\"** in this report: those checks connect to the domain's servers and are only run with the owner's permission (`scan --active`). They are not run against suppliers.",
 		noteScope:     "- Only the domain given was observed. The tool does not know which services the supplier provides, whether it uses other domains for them, or what the contract says: a clean domain does not prove that the contracted service is secure.",
-		noteFraming:   "- Framing (technical evidence related to this provision; it does not mean that the entity complies or fails to comply):",
+		noteFraming:   "- Framing (the connection is our reading: technical evidence that may relate to these provisions; it does not mean that the entity complies or fails to comply):",
 		areas:         map[finding.Area]string{finding.AreaEmail: "Email", finding.AreaDNS: "DNS", finding.AreaTransport: "Transport", finding.AreaRouting: "Routing"},
 		severities:    map[finding.Severity]string{finding.SeverityCritical: "critical", finding.SeverityHigh: "high", finding.SeverityMedium: "medium", finding.SeverityLow: "low"},
 	},
@@ -246,9 +246,19 @@ func WriteSuppliersMarkdown(w io.Writer, r SuppliersResult, lang catalog.Lang) e
 		p("%s\n", u.none)
 	}
 
-	src := catalog.SupplierAssessmentSource
-	p("\n## %s\n\n%s\n%s\n%s\n%s\n", u.notes, u.noteScores, u.noteTransport, u.noteScope, u.noteFraming)
-	p("  - %s: <%s>%s\n", text(src.Label(lang)), src.URL, quote(src.Quote))
+	p("\n## %s\n\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n", u.notes, u.noteScores, u.noteTransport, u.noteScope, uiTexts[lang].noteCoverage, uiTexts[lang].noteDeferred, uiTexts[lang].noteDeferredSupply, uiTexts[lang].noteSupplyRegulation, u.noteFraming)
+	ui := uiTexts[lang]
+	explained := false
+	for _, src := range catalog.SupplierAssessmentSources {
+		p("  - %s: <%s>%s\n", text(src.Label(lang)), src.URL, quote(src.Quote))
+		if e, ok := catalog.Explain(lang, src); ok {
+			explained = true
+			p("    - **%s:** %s\n    - **%s:** %s\n", ui.plain, e.Meaning, ui.shows, e.Shows)
+		}
+	}
+	if explained {
+		p("%s\n", ui.notePlain)
+	}
 	_, err := w.Write(b.Bytes())
 	return err
 }

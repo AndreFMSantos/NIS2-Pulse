@@ -3,6 +3,8 @@ package tlsprobe
 import (
 	"context"
 	"errors"
+
+	"github.com/AndreFMSantos/NIS2-Pulse/internal/catalog/message"
 )
 
 // VersionResult is what a server accepts for one protocol version.
@@ -26,6 +28,8 @@ type Report struct {
 	Incomplete bool
 	// NotTLS explains why, if the port answered with something that is not TLS.
 	NotTLS string
+	// NotTLSWhy is NotTLS as a message that reports can translate.
+	NotTLSWhy message.Msg
 }
 
 // Supported returns the accepted protocol versions, oldest first.
@@ -113,7 +117,7 @@ versions:
 				offered = remove(offered, resp.Cipher)
 			case KindNotTLS:
 				if !anySupported() {
-					rep.NotTLS = resp.Detail
+					rep.NotTLS, rep.NotTLSWhy = resp.Detail, resp.Why
 					return finish(), nil
 				}
 				continue versions

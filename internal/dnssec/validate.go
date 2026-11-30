@@ -20,6 +20,7 @@ import (
 	"codeberg.org/miekg/dns"
 	"codeberg.org/miekg/dns/dnsutil"
 
+	"github.com/AndreFMSantos/NIS2-Pulse/internal/catalog/message"
 	"github.com/AndreFMSantos/NIS2-Pulse/internal/dnsx"
 )
 
@@ -78,7 +79,9 @@ type Result struct {
 	Code   Code   // set unless Status is StatusSecure
 	Zone   string // zone at which validation stopped or failed
 	Detail string // English explanation for humans
-	Err    error  // underlying error for StatusIndeterminate with CodeQueryFailed
+	// Why is Detail as a message that reports can translate.
+	Why message.Msg
+	Err error // underlying error for StatusIndeterminate with CodeQueryFailed
 	// Zones are the zones authenticated before validation stopped, top-down.
 	Zones []ZoneInfo
 	// DSDigestTypes are the digest types of the DS RRset authenticating the
@@ -143,7 +146,7 @@ func (v *Validator) ValidateRRset(ctx context.Context, chainName, owner string, 
 	if len(set) == 0 || res.Status != StatusSecure {
 		return RRsetResult{Result: res, Records: set}
 	}
-	what := dnsutil.TypeToString(qtype) + " RRset of " + owner
+	what := message.RRsetOf.With(dnsutil.TypeToString(qtype), owner)
 	if code, _ := verifyAny(set, sigs, zs.keys, zs.info.Name, v.now()); code != "" {
 		return RRsetResult{Result: withZones(*failure(zs.info.Name, code, describe(code, what)), res.Zones), Records: set}
 	}
@@ -181,9 +184,10 @@ func (v *Validator) validate(ctx context.Context, domain string) (Result, *zoneS
 				return withZones(queryFailed(name, err), res.Zones), nil
 			}
 			if ns, _ := split(nsRRs, name, dns.TypeNS); len(ns) > 0 {
+				why := message.DNSSECNoDS.With(cur.info.Name, name)
 				return Result{
 					Status: StatusInsecure, Code: CodeDSMissing, Zone: name, Zones: res.Zones,
-					Detail: fmt.Sprintf("%s publishes no DS record for %s: the delegation is not signed", cur.info.Name, name),
+					Detail: why.String(), Why: why,
 				}, nil
 			}
 			continue
@@ -191,7 +195,7 @@ func (v *Validator) validate(ctx context.Context, domain string) (Result, *zoneS
 
 		code, dsExpiry := verifyAny(dsSet, dsSigs, cur.keys, cur.info.Name, now)
 		if code != "" {
-			return withZones(*failure(name, code, describe(code, "DS RRset of "+name)), res.Zones), nil
+			return withZones(*failure(name, code, describe(code, message.RRsetOf.With("DS", name))), res.Zones), nil
 		}
 
 		var ds []*dns.DS
@@ -233,11 +237,11 @@ func (v *Validator) validateZone(ctx context.Context, name string, trusted []*dn
 		}
 	}
 	if len(keys) == 0 {
-		detail := fmt.Sprintf("a DS record exists for %s but the zone publishes no DNSKEY", name)
+		why := message.DNSSECNoDNSKEY.With(name)
 		if name == "." {
-			detail = "the resolver returned no DNSKEY for the root zone; use a DNSSEC-aware resolver (--resolver)"
+			why = message.DNSSECNoRootDNSKEY.With()
 		}
-		return nil, failure(name, CodeDNSKEYMissing, detail)
+		return nil, failure(name, CodeDNSKEYMissing, why)
 	}
 
 	// The secure entry points: DNSKEYs that the trusted DS records vouch for.
@@ -256,15 +260,15 @@ func (v *Validator) validateZone(ctx context.Context, name string, trusted []*dn
 	if len(entries) == 0 {
 		if name == "." {
 			return nil, failure(name, CodeAnchorMismatch,
-				"none of the root DNSKEY records matches the built-in trust anchors; nis2-pulse may be out of date")
+				message.DNSSECAnchorMismatch.With())
 		}
 		return nil, failure(name, CodeDSMismatch,
-			fmt.Sprintf("none of the DNSKEY records of %s matches a DS record published by its parent", name))
+			message.DNSSECDSMismatch.With(name))
 	}
 
 	code, keyExpiry := verifyAny(set, sigs, entries, name, now)
 	if code != "" {
-		return nil, failure(name, code, describe(code, "DNSKEY RRset of "+name))
+		return nil, failure(name, code, describe(code, message.RRsetOf.With("DNSKEY", name)))
 	}
 
 	info := ZoneInfo{Name: name, Expires: keyExpiry}
@@ -412,18 +416,18 @@ func tryVerify(sig *dns.RRSIG, key *dns.DNSKEY, rrset []dns.RR, now time.Time) C
 	}
 }
 
-func describe(code Code, what string) string {
+func describe(code Code, what message.Msg) message.Msg {
 	switch code {
 	case CodeSigExpired:
-		return "the RRSIG over the " + what + " has expired"
+		return message.DNSSECSigExpired.With(what)
 	case CodeSigNotYetValid:
-		return "the RRSIG over the " + what + " is not yet valid"
+		return message.DNSSECSigNotYetValid.With(what)
 	case CodeSigInvalid:
-		return "the RRSIG signature over the " + what + " does not verify"
+		return message.DNSSECSigInvalid.With(what)
 	case CodeUnsupportedAlgorithm:
-		return "the " + what + " is signed with an algorithm nis2-pulse cannot verify"
+		return message.DNSSECSigUnsupported.With(what)
 	default:
-		return "no usable RRSIG over the " + what + " by a key the parent vouches for"
+		return message.DNSSECSigMissing.With(what)
 	}
 }
 
@@ -431,16 +435,16 @@ func describe(code Code, what string) string {
 // audited domain are indeterminate, never bogus: an algorithm we cannot
 // verify, and anything at the root (a stale binary after a KSK rollover, or a
 // resolver that strips DNSSEC records).
-func failure(zone string, code Code, detail string) *Result {
+func failure(zone string, code Code, why message.Msg) *Result {
 	status := StatusBogus
 	if code == CodeUnsupportedAlgorithm || code == CodeQueryFailed || zone == "." {
 		status = StatusIndeterminate
 	}
-	return &Result{Status: status, Code: code, Zone: zone, Detail: detail}
+	return &Result{Status: status, Code: code, Zone: zone, Detail: why.String(), Why: why}
 }
 
 func queryFailed(zone string, err error) Result {
-	r := failure(zone, CodeQueryFailed, fmt.Sprintf("DNS query for %s failed: %v", zone, err))
+	r := failure(zone, CodeQueryFailed, message.DNSQueryFailed.With(zone, err))
 	r.Err = err
 	return *r
 }

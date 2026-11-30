@@ -10,6 +10,7 @@ import (
 
 	"codeberg.org/miekg/dns"
 
+	"github.com/AndreFMSantos/NIS2-Pulse/internal/catalog/message"
 	"github.com/AndreFMSantos/NIS2-Pulse/internal/engine"
 	"github.com/AndreFMSantos/NIS2-Pulse/internal/finding"
 	"github.com/AndreFMSantos/NIS2-Pulse/internal/ripestat"
@@ -58,32 +59,31 @@ func (Routing) Timeout() time.Duration { return 60 * time.Second }
 
 // Run implements engine.Check.
 func (Routing) Run(ctx context.Context, t engine.Target, d engine.Deps) []finding.Finding {
-	unknownAll := func(detail string) []finding.Finding {
+	unknownAll := func(why message.Msg) []finding.Finding {
 		var out []finding.Finding
 		for _, id := range []string{idRoutingOrigin, idRoutingROA, idRoutingGeo} {
-			out = append(out, finding.Unknown(id, finding.AreaRouting, finding.TierPassive, detail))
+			out = append(out, finding.Unknown(id, finding.AreaRouting, finding.TierPassive, why))
 		}
 		return out
 	}
 	if d.RIPE == nil {
-		return unknownAll("skipped: routing data source disabled (--no-routing)")
+		return unknownAll(message.RoutingDisabled.With())
 	}
 
 	addrs, skipped, truncated, err := routingAddresses(ctx, t.Domain, d)
 	if err != nil {
-		return unknownAll(err.Error())
+		return unknownAll(message.FromError(err))
 	}
 	if len(addrs) == 0 {
-		detail := "the domain has no public A or AAAA address to look up"
 		if skipped > 0 {
-			detail += fmt.Sprintf(" (%d non-public address(es) were not sent to RIPEstat)", skipped)
+			return unknownAll(message.RoutingNoAddressSkipped.With(skipped))
 		}
-		return unknownAll(detail)
+		return unknownAll(message.RoutingNoAddress.With())
 	}
 
 	var (
 		originEv, geoEv []string
-		failures        []string
+		failures        message.List
 		pairs           = map[string]routePair{} // "AS|prefix"
 	)
 	for _, a := range addrs {
@@ -91,7 +91,7 @@ func (Routing) Run(ctx context.Context, t engine.Target, d engine.Deps) []findin
 		nw, err := d.RIPE.NetworkInfo(ctx, ip)
 		switch {
 		case err != nil:
-			failures = append(failures, ip+": "+err.Error())
+			failures = append(failures, message.RoutingFailure.With(ip, message.FromError(err)))
 		case len(nw.ASNs) == 0 || nw.Prefix == "":
 			originEv = append(originEv, ip+" not announced in BGP")
 		default:
@@ -106,7 +106,7 @@ func (Routing) Run(ctx context.Context, t engine.Target, d engine.Deps) []findin
 		countries, err := d.RIPE.Geo(ctx, ip)
 		switch {
 		case err != nil:
-			failures = append(failures, ip+" geo: "+err.Error())
+			failures = append(failures, message.RoutingGeoFailure.With(ip, message.FromError(err)))
 		case len(countries) == 0:
 			geoEv = append(geoEv, ip+" no location in the database")
 		default:
@@ -114,22 +114,25 @@ func (Routing) Run(ctx context.Context, t engine.Target, d engine.Deps) []findin
 		}
 	}
 
-	note := ""
-	if truncated {
-		note = fmt.Sprintf("limited to the first %d public addresses", MaxRoutingAddresses)
-	}
-	if skipped > 0 {
-		note = strings.TrimSpace(note + fmt.Sprintf(" %d non-public address(es) were not sent to RIPEstat.", skipped))
+	var note message.Msg
+	switch {
+	case truncated && skipped > 0:
+		note = message.RoutingTruncatedSkipped.With(MaxRoutingAddresses, skipped)
+	case truncated:
+		note = message.RoutingTruncated.With(MaxRoutingAddresses)
+	case skipped > 0:
+		note = message.RoutingSkipped.With(skipped)
 	}
 
 	origin := finding.Finding{ID: idRoutingOrigin, Area: finding.AreaRouting, Tier: finding.TierPassive,
-		Status: finding.StatusInfo, Evidence: originEv, Detail: note}
+		Status: finding.StatusInfo, Evidence: originEv}
+	origin.Explain(note)
 	if len(originEv) == 0 {
 		origin = finding.Unknown(idRoutingOrigin, finding.AreaRouting, finding.TierPassive, joinDetail(note, failures))
 	}
 	geo := finding.Finding{ID: idRoutingGeo, Area: finding.AreaRouting, Tier: finding.TierPassive,
-		Status: finding.StatusInfo, Evidence: geoEv,
-		Detail: "approximate (MaxMind GeoLite through RIPEstat); it says where an address is registered or routed, not where data is stored"}
+		Status: finding.StatusInfo, Evidence: geoEv}
+	geo.Explain(message.RoutingGeoApproximate.With())
 	if len(geoEv) == 0 {
 		geo = finding.Unknown(idRoutingGeo, finding.AreaRouting, finding.TierPassive, joinDetail(note, failures))
 	}
@@ -184,7 +187,7 @@ func routingAddresses(ctx context.Context, domain string, d engine.Deps) (addrs 
 		}
 	}
 	if len(addrs) == 0 && failed > 0 {
-		return nil, skipped, false, fmt.Errorf("could not resolve the addresses of the domain (%d failed DNS lookup(s))", failed)
+		return nil, skipped, false, message.RoutingResolveFailed.Err(failed)
 	}
 	sort.Slice(addrs, func(i, j int) bool { return addrs[i].Less(addrs[j]) })
 	if len(addrs) > MaxRoutingAddresses {
@@ -195,10 +198,10 @@ func routingAddresses(ctx context.Context, domain string, d engine.Deps) (addrs 
 
 // roaFinding validates every (origin AS, prefix) pair and keeps the worst
 // verdict. An incomplete run (some call failed) never produces a pass.
-func roaFinding(ctx context.Context, c *ripestat.Client, pairs map[string]routePair, failures []string) finding.Finding {
+func roaFinding(ctx context.Context, c *ripestat.Client, pairs map[string]routePair, failures message.List) finding.Finding {
 	base := finding.Finding{ID: idRoutingROA, Area: finding.AreaRouting, Tier: finding.TierPassive}
 	if len(pairs) == 0 {
-		return finding.Unknown(idRoutingROA, base.Area, base.Tier, joinDetail("no announced prefix to validate", failures))
+		return finding.Unknown(idRoutingROA, base.Area, base.Tier, joinDetail(message.RoutingNoPrefix.With(), failures))
 	}
 	keys := make([]string, 0, len(pairs))
 	for k := range pairs {
@@ -211,7 +214,7 @@ func roaFinding(ctx context.Context, c *ripestat.Client, pairs map[string]routeP
 		p := pairs[k]
 		v, err := c.RPKI(ctx, p.asn, p.prefix)
 		if err != nil {
-			failures = append(failures, "AS"+p.asn+" "+p.prefix+": "+err.Error())
+			failures = append(failures, message.RoutingFailure.With("AS"+p.asn+" "+p.prefix, message.FromError(err)))
 			continue
 		}
 		line := fmt.Sprintf("AS%s %s %s", p.asn, p.prefix, v.State)
@@ -236,20 +239,23 @@ func roaFinding(ctx context.Context, c *ripestat.Client, pairs map[string]routeP
 	case len(valid) > 0 && len(failures) == 0:
 		base.Status, base.Fixer = finding.StatusPass, ""
 	default:
-		return finding.Unknown(idRoutingROA, base.Area, base.Tier, joinDetail("RPKI validation incomplete", failures))
+		return finding.Unknown(idRoutingROA, base.Area, base.Tier, joinDetail(message.RoutingRPKIIncomplete.With(), failures))
 	}
 	if len(failures) > 0 {
-		base.Detail = joinDetail("incomplete: some lookups failed", failures)
+		base.Explain(joinDetail(message.RoutingLookupsFailed.With(), failures))
 	}
 	return base
 }
 
-func joinDetail(msg string, failures []string) string {
+func joinDetail(msg message.Msg, failures message.List) message.Msg {
 	if len(failures) == 0 {
 		return msg
 	}
 	if len(failures) > 3 {
-		failures = append(failures[:3:3], fmt.Sprintf("and %d more", len(failures)-3))
+		failures = append(failures[:3:3], message.RoutingMoreFailures.With(len(failures)-3))
 	}
-	return strings.TrimSpace(msg + ": " + strings.Join(failures, "; "))
+	if msg.IsZero() {
+		return failures.Msg()
+	}
+	return message.RoutingWithFailures.With(msg, failures)
 }

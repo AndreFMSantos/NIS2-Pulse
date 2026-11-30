@@ -126,11 +126,21 @@ func TestAlgorithmAssessment(t *testing.T) {
 		{"modern", []uint8{dns.ED25519}, []uint8{dns.SHA256}, finding.StatusPass},
 		{"ecdsa", []uint8{dns.ECDSAP256SHA256}, []uint8{dns.SHA256, dns.SHA384}, finding.StatusPass},
 		{"rsa sha256", []uint8{dns.RSASHA256}, []uint8{dns.SHA256}, finding.StatusPass},
-		{"rsa sha1", []uint8{dns.RSASHA1}, []uint8{dns.SHA256}, finding.StatusWarn},
-		{"rsa sha1 nsec3", []uint8{dns.RSASHA1NSEC3SHA1}, []uint8{dns.SHA256}, finding.StatusWarn},
-		{"mixed with sha1 key", []uint8{dns.RSASHA256, dns.RSASHA1}, []uint8{dns.SHA256}, finding.StatusWarn},
-		{"only sha1 digest", []uint8{dns.ED25519}, []uint8{dns.SHA1}, finding.StatusWarn},
-		{"sha1 digest next to sha256", []uint8{dns.ED25519}, []uint8{dns.SHA1, dns.SHA256}, finding.StatusPass},
+		// RFC 9905 section 2 and the IANA registries: MUST NOT sign with, or delegate with, SHA-1.
+		{"rsa sha1", []uint8{dns.RSASHA1}, []uint8{dns.SHA256}, finding.StatusFail},
+		{"rsa sha1 nsec3", []uint8{dns.RSASHA1NSEC3SHA1}, []uint8{dns.SHA256}, finding.StatusFail},
+		{"mixed with sha1 key", []uint8{dns.RSASHA256, dns.RSASHA1}, []uint8{dns.SHA256}, finding.StatusFail},
+		{"only sha1 digest", []uint8{dns.ED25519}, []uint8{dns.SHA1}, finding.StatusFail},
+		{"sha1 digest next to sha256", []uint8{dns.ED25519}, []uint8{dns.SHA1, dns.SHA256}, finding.StatusWarn},
+		// Other values of the IANA registry that must not be used.
+		{"rsa md5", []uint8{1}, []uint8{dns.SHA256}, finding.StatusFail},
+		{"dsa", []uint8{3}, []uint8{dns.SHA256}, finding.StatusFail},
+		{"dsa nsec3", []uint8{6}, []uint8{dns.SHA256}, finding.StatusFail},
+		{"gost 2001", []uint8{12}, []uint8{dns.SHA256}, finding.StatusFail},
+		{"gost digest next to sha256", []uint8{dns.ED25519}, []uint8{3, dns.SHA256}, finding.StatusWarn},
+		// RSASHA512 is NOT RECOMMENDED for signing, not forbidden.
+		{"rsa sha512", []uint8{dns.RSASHA512}, []uint8{dns.SHA256}, finding.StatusWarn},
+		{"ed448 and p384 are allowed", []uint8{dns.ED448, dns.ECDSAP384SHA384}, []uint8{dns.SHA384}, finding.StatusPass},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

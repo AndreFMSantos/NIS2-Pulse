@@ -9,6 +9,7 @@ import (
 
 	"codeberg.org/miekg/dns"
 
+	"github.com/AndreFMSantos/NIS2-Pulse/internal/catalog/message"
 	"github.com/AndreFMSantos/NIS2-Pulse/internal/dnssec"
 	"github.com/AndreFMSantos/NIS2-Pulse/internal/engine"
 	"github.com/AndreFMSantos/NIS2-Pulse/internal/finding"
@@ -76,23 +77,23 @@ func chainFinding(res dnssec.Result) finding.Finding {
 	switch res.Status {
 	case dnssec.StatusSecure:
 		f.Status, f.Severity, f.Fixer = finding.StatusPass, finding.SeverityHigh, finding.FixerOrganization
-		f.Detail = "chain of trust validated from the root trust anchors"
+		f.Explain(message.DNSSECChainValid.With())
 		for _, z := range res.Zones {
 			f.Evidence = append(f.Evidence, z.Name+" keys: "+describeKeys(z.Keys))
 		}
 	case dnssec.StatusInsecure:
 		if zoneDepth(res.Zone) <= 1 {
 			f.Status, f.Fixer = finding.StatusInfo, finding.FixerProvider
-			f.Detail = "the TLD " + res.Zone + " is not DNSSEC-signed, so no domain below it can be: " + res.Detail
+			f.Explain(message.DNSSECUnsignedTLD.With(res.Zone, res.Why))
 		} else {
 			f.Status, f.Severity, f.Fixer = finding.StatusFail, finding.SeverityMedium, finding.FixerOrganization
-			f.Detail = res.Detail
+			f.Explain(res.Why)
 		}
 	case dnssec.StatusBogus:
 		f.Status, f.Severity, f.Fixer = finding.StatusFail, finding.SeverityCritical, fixer
-		f.Detail = fmt.Sprintf("%s: %s", res.Code, res.Detail)
+		f.Explain(message.DNSSECReason.With(res.Code, res.Why))
 	default:
-		return finding.Unknown(idDNSSECChain, finding.AreaDNS, finding.TierPassive, fmt.Sprintf("%s: %s", res.Code, res.Detail))
+		return finding.Unknown(idDNSSECChain, finding.AreaDNS, finding.TierPassive, message.DNSSECReason.With(res.Code, res.Why))
 	}
 	return f
 }
@@ -125,35 +126,68 @@ func algName(a uint8) string {
 	return fmt.Sprintf("ALG%d", a)
 }
 
+// Values of the IANA "DNS Security Algorithm Numbers" and "Digest Algorithms"
+// registries (RFC 9904, updated by RFC 9905) that must not be used to sign a zone
+// or to delegate to it.
+var (
+	forbiddenSigning = map[uint8]string{
+		1:                    "RSAMD5",
+		3:                    "DSA",
+		dns.RSASHA1:          "RSASHA1",
+		6:                    "DSA-NSEC3-SHA1",
+		dns.RSASHA1NSEC3SHA1: "RSASHA1-NSEC3-SHA1",
+		12:                   "ECC-GOST",
+	}
+	forbiddenDigest = map[uint8]string{dns.SHA1: "SHA-1", 3: "GOST R 34.11-94"}
+)
+
 // AssessAlgorithms judges the signing algorithms of the domain's zone and the
-// digest types of the DS records that vouch for it. SHA-1 based signature
-// algorithms (RSASHA1, RSASHA1-NSEC3-SHA1) are not recommended (RFC 9904), and
-// a DS set with only a SHA-1 digest is weak because SHA-1 is collision-prone.
+// digest types of the DS records that vouch for it. A value the registries say
+// MUST NOT be used fails; RSASHA512, NOT RECOMMENDED for signing, warns. A
+// forbidden digest published next to an accepted one only warns, since the
+// accepted one still vouches for the zone.
 func AssessAlgorithms(algs, digests []uint8) finding.Finding {
 	f := finding.Finding{ID: idDNSSECAlgorithm, Area: finding.AreaDNS, Tier: finding.TierPassive,
 		Severity: finding.SeverityMedium, Fixer: finding.FixerOrganization}
-	var names, problems []string
+	var names []string
+	var failures, warnings message.List
 	for _, a := range algs {
+		if name, bad := forbiddenSigning[a]; bad {
+			names = append(names, name)
+			failures = append(failures, message.DNSSECForbiddenSigning.With(name))
+			continue
+		}
 		names = append(names, algName(a))
-		if a == dns.RSASHA1 || a == dns.RSASHA1NSEC3SHA1 {
-			problems = append(problems, algName(a)+" uses SHA-1 and is not recommended (RFC 9904)")
+		if a == dns.RSASHA512 {
+			warnings = append(warnings, message.DNSSECRSASHA512.With())
 		}
 	}
+	accepted := slices.ContainsFunc(digests, func(h uint8) bool { _, bad := forbiddenDigest[h]; return !bad })
 	for _, h := range digests {
+		if name, bad := forbiddenDigest[h]; bad {
+			names = append(names, "DS digest "+name)
+			if accepted {
+				warnings = append(warnings, message.DNSSECForbiddenDigestSpare.With(name))
+			} else {
+				failures = append(failures, message.DNSSECForbiddenDigest.With(name))
+			}
+			continue
+		}
 		if n, ok := dns.HashToString[h]; ok {
 			names = append(names, "DS digest "+n)
 		}
 	}
-	if len(digests) > 0 && !slices.ContainsFunc(digests, func(h uint8) bool { return h != dns.SHA1 }) {
-		problems = append(problems, "the DS record uses only a SHA-1 digest")
-	}
 
 	f.Evidence = names
-	if len(problems) > 0 {
-		f.Status, f.Detail = finding.StatusWarn, strings.Join(problems, "; ")
-		return f
+	f.Explain(slices.Concat(failures, warnings).Msg())
+	switch {
+	case len(failures) > 0:
+		f.Status = finding.StatusFail
+	case len(warnings) > 0:
+		f.Status = finding.StatusWarn
+	default:
+		f.Status = finding.StatusPass
 	}
-	f.Status = finding.StatusPass
 	return f
 }
 
@@ -164,10 +198,10 @@ func expiryFinding(z dnssec.ZoneInfo, now time.Time) finding.Finding {
 	remaining := z.Expires.Sub(now)
 	if remaining < expiryWarning {
 		f.Status = finding.StatusWarn
-		f.Detail = fmt.Sprintf("signatures expire in %s: if the zone is not re-signed soon, validating resolvers will reject the domain", remaining.Round(time.Minute))
+		f.Explain(message.DNSSECExpiresSoon.With(remaining.Round(time.Minute)))
 		return f
 	}
 	f.Status = finding.StatusPass
-	f.Detail = fmt.Sprintf("signatures valid for another %d days", int(remaining.Hours()/24))
+	f.Explain(message.DNSSECValidFor.With(int(remaining.Hours() / 24)))
 	return f
 }

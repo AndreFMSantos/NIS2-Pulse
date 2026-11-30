@@ -1,8 +1,13 @@
 // Package finding defines the result of a single check. Its JSON form is the
 // stable contract between the engine, scoring, reporting and (later) the
 // monitoring daemon: human-readable text lives in the report catalog keyed by
-// Finding.ID, never here.
+// Finding.ID (and, for the detail line, in package message), never here.
 package finding
+
+import (
+	"github.com/AndreFMSantos/NIS2-Pulse/internal/catalog"
+	"github.com/AndreFMSantos/NIS2-Pulse/internal/catalog/message"
+)
 
 // Area groups findings for per-area scoring.
 type Area string
@@ -74,10 +79,30 @@ type Finding struct {
 	// can verify what the tool saw.
 	Evidence []string `json:"evidence,omitempty"`
 	// Detail explains why a status is unknown, or adds machine-oriented context.
+	// It is always English; set it with Explain.
 	Detail string `json:"detail,omitempty"`
+	// Message is Detail in a form the report can write in other languages. It is
+	// not part of the JSON contract.
+	Message message.Msg `json:"-"`
+}
+
+// Explain sets the detail of the finding.
+func (f *Finding) Explain(m message.Msg) {
+	f.Message, f.Detail = m, m.In(catalog.EN)
+}
+
+// DetailIn returns the detail in lang. When Detail no longer matches Message
+// (or there is no message) it returns Detail as it is.
+func (f Finding) DetailIn(lang catalog.Lang) string {
+	if f.Message.IsZero() || f.Message.In(catalog.EN) != f.Detail {
+		return f.Detail
+	}
+	return f.Message.In(lang)
 }
 
 // Unknown builds a finding for a check that could not reach a verdict.
-func Unknown(id string, area Area, tier Tier, detail string) Finding {
-	return Finding{ID: id, Area: area, Tier: tier, Status: StatusUnknown, Detail: detail}
+func Unknown(id string, area Area, tier Tier, why message.Msg) Finding {
+	f := Finding{ID: id, Area: area, Tier: tier, Status: StatusUnknown}
+	f.Explain(why)
+	return f
 }

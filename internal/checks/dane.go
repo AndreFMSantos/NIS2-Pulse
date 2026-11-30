@@ -10,6 +10,7 @@ import (
 
 	"codeberg.org/miekg/dns"
 
+	"github.com/AndreFMSantos/NIS2-Pulse/internal/catalog/message"
 	"github.com/AndreFMSantos/NIS2-Pulse/internal/dnssec"
 	"github.com/AndreFMSantos/NIS2-Pulse/internal/engine"
 	"github.com/AndreFMSantos/NIS2-Pulse/internal/finding"
@@ -62,12 +63,13 @@ type hostDANE struct {
 	host    string
 	state   daneState
 	records []*dns.TLSA
-	detail  string
+	detail  message.Msg
 }
 
-func daneFinding(id string, status finding.Status, sev finding.Severity, ev []string, detail string) finding.Finding {
+func daneFinding(id string, status finding.Status, sev finding.Severity, ev []string, why message.Msg) finding.Finding {
 	f := finding.Finding{ID: id, Area: finding.AreaEmail, Tier: finding.TierPassive,
-		Status: status, Severity: sev, Evidence: ev, Detail: detail}
+		Status: status, Severity: sev, Evidence: ev}
+	f.Explain(why)
 	if status == finding.StatusPass || status == finding.StatusWarn || status == finding.StatusFail {
 		f.Fixer = finding.FixerOrganization
 	}
@@ -78,11 +80,10 @@ func daneFinding(id string, status finding.Status, sev finding.Severity, ev []st
 func (c DANE) Run(ctx context.Context, t engine.Target, d engine.Deps) []finding.Finding {
 	hosts, _, err := lookupMX(ctx, d.DNS, t.Domain) // a null MX comes back as no hosts
 	if err != nil {
-		return []finding.Finding{daneFinding(idDANETLSA, finding.StatusUnknown, "", nil, err.Error())}
+		return []finding.Finding{daneFinding(idDANETLSA, finding.StatusUnknown, "", nil, message.FromError(err))}
 	}
 	if len(hosts) == 0 {
-		return []finding.Finding{daneFinding(idDANETLSA, finding.StatusInfo, "", nil,
-			"the domain does not receive email, so DANE for SMTP does not apply")}
+		return []finding.Finding{daneFinding(idDANETLSA, finding.StatusInfo, "", nil, message.DANENotApplicable.With())}
 	}
 	sort.Strings(hosts)
 	hosts = uniq(hosts)
@@ -128,17 +129,17 @@ func examineHost(ctx context.Context, v *dnssec.Validator, host string) hostDANE
 	}
 	switch {
 	case res.Status == dnssec.StatusIndeterminate && res.Code == dnssec.CodeQueryFailed:
-		h.state, h.detail = daneUnknown, res.Detail
+		h.state, h.detail = daneUnknown, res.Why
 	case len(h.records) == 0:
 		h.state = daneAbsent
 	case res.Status == dnssec.StatusSecure:
 		h.state = daneAuthenticated
 	case res.Status == dnssec.StatusInsecure:
-		h.state, h.detail = daneIgnored, "the zone of "+host+" is not DNSSEC-signed: "+res.Detail
+		h.state, h.detail = daneIgnored, message.DANEUnsignedZone.With(host, res.Why)
 	case res.Status == dnssec.StatusBogus:
-		h.state, h.detail = daneBogus, res.Detail
+		h.state, h.detail = daneBogus, res.Why
 	default:
-		h.state, h.detail = daneUnknown, res.Detail
+		h.state, h.detail = daneUnknown, res.Why
 	}
 	return h
 }
@@ -175,7 +176,7 @@ func hostEvidence(h hostDANE) string {
 	case daneAbsent:
 		return h.host + ": no TLSA record"
 	case daneUnknown:
-		return h.host + ": not determined (" + h.detail + ")"
+		return h.host + ": not determined (" + h.detail.String() + ")"
 	}
 	triples := countedTriples(h.records)
 	status := map[daneState]string{
@@ -189,13 +190,14 @@ func hostEvidence(h hostDANE) string {
 func aggregateDANE(rs []hostDANE, capped bool) finding.Finding {
 	var ev []string
 	count := map[daneState]int{}
-	var bogusDetail, ignoredDetail string
+	var bogusHost string
+	var bogusDetail, ignoredDetail message.Msg
 	for _, h := range rs {
 		ev = append(ev, hostEvidence(h))
 		count[h.state]++
 		switch h.state {
 		case daneBogus:
-			bogusDetail = h.host + ": " + h.detail
+			bogusHost, bogusDetail = h.host, h.detail
 		case daneIgnored:
 			ignoredDetail = h.detail
 		}
@@ -206,20 +208,20 @@ func aggregateDANE(rs []hostDANE, capped bool) finding.Finding {
 	switch {
 	case count[daneBogus] > 0:
 		return daneFinding(idDANETLSA, finding.StatusFail, finding.SeverityHigh, ev,
-			"DNSSEC validation of the TLSA records fails ("+bogusDetail+"): senders that support DANE must not deliver mail to this server until it is fixed")
+			message.DANEBogus.With(bogusHost, bogusDetail))
 	case count[daneIgnored] > 0:
 		return daneFinding(idDANETLSA, finding.StatusWarn, finding.SeverityMedium, ev,
-			"TLSA records are published but the zone is not DNSSEC-signed, so senders ignore them and they protect nothing ("+ignoredDetail+")")
+			message.DANEIgnored.With(ignoredDetail))
 	case count[daneUnknown] > 0:
-		return daneFinding(idDANETLSA, finding.StatusUnknown, "", ev, "the TLSA records of at least one MX host could not be examined")
+		return daneFinding(idDANETLSA, finding.StatusUnknown, "", ev, message.DANENotExamined.With())
 	case count[daneAuthenticated] == 0:
 		return daneFinding(idDANETLSA, finding.StatusInfo, "", ev,
-			"no MX host publishes TLSA records: DANE is not used (it is optional; MTA-STS is the alternative for receiving TLS-protected mail)")
+			message.DANEUnused.With())
 	case count[daneAbsent] > 0:
 		return daneFinding(idDANETLSA, finding.StatusWarn, finding.SeverityMedium, ev,
-			"only some MX hosts publish TLSA records: a sender can be steered to a host without DANE, so protection is only as strong as the weakest MX")
+			message.DANEPartial.With())
 	}
-	return daneFinding(idDANETLSA, finding.StatusPass, finding.SeverityMedium, ev, "every MX host publishes DNSSEC-authenticated TLSA records")
+	return daneFinding(idDANETLSA, finding.StatusPass, finding.SeverityMedium, ev, message.DANEAll.With())
 }
 
 // tlsaProblem explains why senders could not use r, or returns "" when it is
@@ -290,12 +292,12 @@ func paramsFinding(rs []hostDANE) *finding.Finding {
 	switch {
 	case usable == 0:
 		f = daneFinding(idDANEParams, finding.StatusFail, finding.SeverityMedium, ev,
-			"no TLSA record is usable: senders will insist on TLS but cannot authenticate the server, so DANE gives no protection (RFC 7672 §2.2)")
+			message.DANENoneUsable.With())
 	case len(problems) > 0:
 		f = daneFinding(idDANEParams, finding.StatusWarn, finding.SeverityLow, ev,
-			"some TLSA records are unusable and should be removed or corrected")
+			message.DANESomeUnusable.With())
 	default:
-		f = daneFinding(idDANEParams, finding.StatusPass, finding.SeverityLow, ev, "")
+		f = daneFinding(idDANEParams, finding.StatusPass, finding.SeverityLow, ev, message.Msg{})
 	}
 	return &f
 }

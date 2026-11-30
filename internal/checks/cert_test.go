@@ -257,7 +257,8 @@ func TestAssessCertificateLifetime(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			r := result(fakeCert(certOpts{notBefore: tt.before, notAfter: tt.before.Add(time.Duration(tt.days) * day)}))
+			// The period includes both notBefore and notAfter (RFC 5280 section 4.1.2.5).
+			r := result(fakeCert(certOpts{notBefore: tt.before, notAfter: tt.before.Add(time.Duration(tt.days)*day - time.Second)}))
 
 			f := get(t, assess(r), certLife)
 
@@ -271,6 +272,17 @@ func TestAssessCertificateLifetime(t *testing.T) {
 				t.Errorf("the finding must state the limit that applies: %q", f.Detail)
 			}
 		})
+	}
+}
+
+// notAfter is inside the period, so a difference of exactly 200 days is one second
+// longer than 200 days, which the Baseline Requirements count as a further day.
+func TestCertificateLifetimeCountsBothEnds(t *testing.T) {
+	start := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
+	r := result(fakeCert(certOpts{notBefore: start, notAfter: start.Add(200 * 24 * time.Hour)}))
+	f := get(t, assess(r), certLife)
+	if f.Status != finding.StatusWarn || !strings.Contains(strings.Join(f.Evidence, " "), "201 days") {
+		t.Errorf("200 days and one second must count as 201 days, got %+v", f)
 	}
 }
 

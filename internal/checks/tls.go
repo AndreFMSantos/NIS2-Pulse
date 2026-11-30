@@ -10,6 +10,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/AndreFMSantos/NIS2-Pulse/internal/catalog/message"
 	"github.com/AndreFMSantos/NIS2-Pulse/internal/engine"
 	"github.com/AndreFMSantos/NIS2-Pulse/internal/finding"
 	"github.com/AndreFMSantos/NIS2-Pulse/internal/safenet"
@@ -57,7 +58,7 @@ func (TLS) Timeout() time.Duration { return 90 * time.Second }
 // Run implements engine.Check.
 func (c TLS) Run(ctx context.Context, t engine.Target, d engine.Deps) []finding.Finding {
 	if d.Dial == nil {
-		return []finding.Finding{tlsService(finding.StatusUnknown, "no dialer available")}
+		return []finding.Finding{tlsService(finding.StatusUnknown, message.NoDialer.With())}
 	}
 	delay := c.Delay
 	switch {
@@ -79,21 +80,22 @@ func (c TLS) Run(ctx context.Context, t engine.Target, d engine.Deps) []finding.
 	}
 	// A cancelled or timed-out scan still returns what it found, marked incomplete.
 	if rep.NotTLS != "" {
-		return []finding.Finding{tlsService(finding.StatusInfo, "port 443 answered with something that is not TLS: "+rep.NotTLS)}
+		return []finding.Finding{tlsService(finding.StatusInfo, message.TLSNotTLS.With(rep.NotTLSWhy))}
 	}
 	if len(rep.Supported()) == 0 {
-		return []finding.Finding{tlsService(finding.StatusUnknown,
-			"the server accepted none of the protocol versions and suites offered; it may require a specific host name (SNI) or a client certificate, so no verdict is given")}
+		return []finding.Finding{tlsService(finding.StatusUnknown, message.TLSNothingAccepted.With())}
 	}
 	return AssessTLSReport(rep)
 }
 
-func tlsService(status finding.Status, detail string) finding.Finding {
-	return serviceFinding(idTLSService, status, detail)
+func tlsService(status finding.Status, why message.Msg) finding.Finding {
+	return serviceFinding(idTLSService, status, why)
 }
 
-func serviceFinding(id string, status finding.Status, detail string) finding.Finding {
-	return finding.Finding{ID: id, Area: finding.AreaTransport, Tier: finding.TierActive, Status: status, Detail: detail}
+func serviceFinding(id string, status finding.Status, why message.Msg) finding.Finding {
+	f := finding.Finding{ID: id, Area: finding.AreaTransport, Tier: finding.TierActive, Status: status}
+	f.Explain(why)
+	return f
 }
 
 // isTimeout reports a deadline or a network timeout, which says something about
@@ -110,17 +112,17 @@ func connectionProblem(id string, err error, addr string) finding.Finding {
 	var dnsErr *net.DNSError
 	switch {
 	case errors.Is(err, safenet.ErrNonPublicAddress):
-		return serviceFinding(id, finding.StatusUnknown, addr+" resolves to a non-public address, so nis2-pulse refused to connect (safety rule)")
+		return serviceFinding(id, finding.StatusUnknown, message.ConnNonPublic.With(addr))
 	case errors.As(err, &dnsErr) && dnsErr.IsNotFound:
-		return serviceFinding(id, finding.StatusInfo, "the name has no address, so there is no HTTPS service to test")
+		return serviceFinding(id, finding.StatusInfo, message.ConnNoAddress.With())
 	case errors.Is(err, syscall.ECONNREFUSED):
-		return serviceFinding(id, finding.StatusInfo, "nothing listens on port 443: the domain has no HTTPS service")
+		return serviceFinding(id, finding.StatusInfo, message.ConnRefused443.With())
 	case errors.Is(err, syscall.ENETUNREACH) || errors.Is(err, syscall.EHOSTUNREACH):
-		return serviceFinding(id, finding.StatusUnknown, "the network is unreachable from here, so port 443 could not be tested")
+		return serviceFinding(id, finding.StatusUnknown, message.ConnUnreachable443.With())
 	case isTimeout(err):
-		return serviceFinding(id, finding.StatusUnknown, "the connection to "+addr+" timed out")
+		return serviceFinding(id, finding.StatusUnknown, message.ConnTimedOut.With(addr))
 	}
-	return serviceFinding(id, finding.StatusUnknown, "could not test "+addr+": "+err.Error())
+	return serviceFinding(id, finding.StatusUnknown, message.ConnFailed.With(addr, err))
 }
 
 // AssessTLSReport turns a scan into findings. It is exported so that the
@@ -157,7 +159,7 @@ func AssessTLSReport(rep *tlsprobe.Report) []finding.Finding {
 			if out[i].Status == finding.StatusPass {
 				out[i].Status = finding.StatusUnknown
 				out[i].Severity, out[i].Fixer = "", ""
-				out[i].Detail = "scan incomplete: the connection budget or a timeout stopped it before every suite was tried, so a clean result cannot be claimed"
+				out[i].Explain(message.TLSIncomplete.With())
 			}
 		}
 	}
@@ -170,9 +172,10 @@ type accepted struct {
 	assessment tlsprobe.Assessment
 }
 
-func tlsFinding(id string, status finding.Status, sev finding.Severity, evidence []string, detail string) finding.Finding {
+func tlsFinding(id string, status finding.Status, sev finding.Severity, evidence []string, why message.Msg) finding.Finding {
 	f := finding.Finding{ID: id, Area: finding.AreaTransport, Tier: finding.TierActive,
-		Status: status, Severity: sev, Evidence: capEvidence(evidence), Detail: detail}
+		Status: status, Severity: sev, Evidence: capEvidence(evidence)}
+	f.Explain(why)
 	if status == finding.StatusPass || status == finding.StatusWarn || status == finding.StatusFail {
 		f.Fixer = finding.FixerOrganization
 	}
@@ -200,7 +203,7 @@ func supports(rep *tlsprobe.Report, v uint16) bool {
 func legacyFinding(rep *tlsprobe.Report) finding.Finding {
 	var names []string
 	sev := finding.SeverityHigh
-	var reasons []string
+	var reasons message.List
 	for _, v := range []uint16{tlsprobe.VersionSSL30, tlsprobe.VersionTLS10, tlsprobe.VersionTLS11} {
 		if !supports(rep, v) {
 			continue
@@ -208,15 +211,15 @@ func legacyFinding(rep *tlsprobe.Report) finding.Finding {
 		names = append(names, tlsprobe.VersionName(v))
 		if v == tlsprobe.VersionSSL30 {
 			sev = finding.SeverityCritical
-			reasons = append(reasons, "SSLv3 is broken (POODLE) and was prohibited by RFC 7568")
+			reasons = append(reasons, message.TLSSSLv3.With())
 		} else {
-			reasons = append(reasons, tlsprobe.VersionName(v)+" was deprecated by RFC 8996")
+			reasons = append(reasons, message.TLSDeprecatedVersion.With(tlsprobe.VersionName(v)))
 		}
 	}
 	if len(names) == 0 {
-		return tlsFinding(idTLSLegacy, finding.StatusPass, finding.SeverityHigh, nil, "")
+		return tlsFinding(idTLSLegacy, finding.StatusPass, finding.SeverityHigh, nil, message.Msg{})
 	}
-	return tlsFinding(idTLSLegacy, finding.StatusFail, sev, names, strings.Join(reasons, "; "))
+	return tlsFinding(idTLSLegacy, finding.StatusFail, sev, names, reasons.Msg())
 }
 
 func modernFinding(rep *tlsprobe.Report) finding.Finding {
@@ -230,16 +233,16 @@ func modernFinding(rep *tlsprobe.Report) finding.Finding {
 	}
 	switch {
 	case !has12 && !has13:
-		return tlsFinding(idTLSModern, finding.StatusFail, finding.SeverityHigh, nil, "the server accepts neither TLS 1.2 nor TLS 1.3")
+		return tlsFinding(idTLSModern, finding.StatusFail, finding.SeverityHigh, nil, message.TLSNoModern.With())
 	case !has13:
-		return tlsFinding(idTLSModern, finding.StatusWarn, finding.SeverityLow, ev,
-			"TLS 1.3 (RFC 8446) is not supported: it is faster and removes the legacy options TLS 1.2 still allows")
+		return tlsFinding(idTLSModern, finding.StatusWarn, finding.SeverityLow, ev, message.TLSNo13.With())
 	}
-	return tlsFinding(idTLSModern, finding.StatusPass, finding.SeverityHigh, ev, "")
+	return tlsFinding(idTLSModern, finding.StatusPass, finding.SeverityHigh, ev, message.Msg{})
 }
 
 func weakFinding(pairs []accepted) finding.Finding {
-	var ev, reasons []string
+	var ev []string
+	var reasons message.List
 	worst := tlsprobe.LevelOK
 	seen := map[string]bool{}
 	for _, p := range pairs {
@@ -250,20 +253,26 @@ func weakFinding(pairs []accepted) finding.Finding {
 		if p.assessment.Level > worst {
 			worst = p.assessment.Level
 		}
-		for _, r := range p.assessment.Reasons {
-			if !seen[r] {
-				seen[r] = true
+		for _, r := range p.assessment.Why {
+			if !seen[r.String()] {
+				seen[r.String()] = true
 				reasons = append(reasons, r)
 			}
 		}
 	}
 	if len(ev) == 0 {
-		return tlsFinding(idTLSWeak, finding.StatusPass, finding.SeverityHigh, nil, "")
+		return tlsFinding(idTLSWeak, finding.StatusPass, finding.SeverityHigh, nil, message.Msg{})
 	}
 	sev := map[tlsprobe.Level]finding.Severity{
 		tlsprobe.LevelMedium: finding.SeverityMedium, tlsprobe.LevelHigh: finding.SeverityHigh, tlsprobe.LevelCritical: finding.SeverityCritical,
 	}[worst]
-	return tlsFinding(idTLSWeak, finding.StatusFail, sev, ev, strings.Join(reasons, "; "))
+	// Suites worth 112 bits or more that are merely weak are SHOULD NOT in RFC 9325
+	// section 4.1 and warn; the broken ones fail.
+	status := finding.StatusFail
+	if worst == tlsprobe.LevelMedium {
+		status = finding.StatusWarn
+	}
+	return tlsFinding(idTLSWeak, status, sev, ev, reasons.Msg())
 }
 
 func discouragedFinding(pairs []accepted) finding.Finding {
@@ -274,10 +283,9 @@ func discouragedFinding(pairs []accepted) finding.Finding {
 		}
 	}
 	if len(ev) == 0 {
-		return tlsFinding(idTLSDiscour, finding.StatusPass, finding.SeverityLow, nil, "")
+		return tlsFinding(idTLSDiscour, finding.StatusPass, finding.SeverityLow, nil, message.Msg{})
 	}
-	return tlsFinding(idTLSDiscour, finding.StatusWarn, finding.SeverityLow, ev,
-		"the IANA TLS registry marks these suites as discouraged; most use a static RSA key exchange, which gives no forward secrecy")
+	return tlsFinding(idTLSDiscour, finding.StatusWarn, finding.SeverityLow, ev, message.TLSDiscouraged.With())
 }
 
 func forwardSecrecyFinding(pairs []accepted) (finding.Finding, bool) {
@@ -300,14 +308,12 @@ func forwardSecrecyFinding(pairs []accepted) (finding.Finding, bool) {
 	}
 	switch {
 	case fs == 0:
-		return tlsFinding(idTLSFS, finding.StatusFail, finding.SeverityMedium, nonFS,
-			"no accepted suite gives forward secrecy: anyone who later obtains the server key can decrypt recorded traffic"), true
+		return tlsFinding(idTLSFS, finding.StatusFail, finding.SeverityMedium, nonFS, message.TLSNoForwardSecrecy.With()), true
 	case len(nonFS) > 0:
 		sort.Strings(nonFS)
-		return tlsFinding(idTLSFS, finding.StatusWarn, finding.SeverityLow, nonFS,
-			"the server also accepts suites without forward secrecy, and a client can be steered towards them"), true
+		return tlsFinding(idTLSFS, finding.StatusWarn, finding.SeverityLow, nonFS, message.TLSPartialForwardSecrecy.With()), true
 	}
-	return tlsFinding(idTLSFS, finding.StatusPass, finding.SeverityMedium, nil, ""), true
+	return tlsFinding(idTLSFS, finding.StatusPass, finding.SeverityMedium, nil, message.Msg{}), true
 }
 
 func inventoryFinding(rep *tlsprobe.Report) finding.Finding {
@@ -334,6 +340,8 @@ func inventoryFinding(rep *tlsprobe.Report) finding.Finding {
 		}
 		lines = append(lines, fmt.Sprintf("%s: %d %s: %s", tlsprobe.VersionName(vr.Version), len(names), noun, strings.Join(shown, ", ")))
 	}
-	return finding.Finding{ID: idTLSInv, Area: finding.AreaTransport, Tier: finding.TierActive, Status: finding.StatusInfo,
-		Evidence: lines, Detail: fmt.Sprintf("%d connections used", rep.Conns)}
+	f := finding.Finding{ID: idTLSInv, Area: finding.AreaTransport, Tier: finding.TierActive, Status: finding.StatusInfo,
+		Evidence: lines}
+	f.Explain(message.TLSConnectionsUsed.With(rep.Conns))
+	return f
 }

@@ -2,9 +2,9 @@ package checks
 
 import (
 	"context"
-	"fmt"
 	"strings"
 
+	"github.com/AndreFMSantos/NIS2-Pulse/internal/catalog/message"
 	"github.com/AndreFMSantos/NIS2-Pulse/internal/dnsx"
 	"github.com/AndreFMSantos/NIS2-Pulse/internal/engine"
 	"github.com/AndreFMSantos/NIS2-Pulse/internal/finding"
@@ -55,8 +55,7 @@ func (SPF) Run(ctx context.Context, t engine.Target, d engine.Deps) []finding.Fi
 		return []finding.Finding{missingSPF(detectMail(ctx, d.DNS, t.Domain))}
 	case 1:
 	default:
-		return []finding.Finding{spfFail(idSPFPresent, finding.SeverityHigh, spfs,
-			"multiple SPF records: receivers must treat this as a permanent error (RFC 7208 §4.5)")}
+		return []finding.Finding{spfFail(idSPFPresent, finding.SeverityHigh, spfs, message.SPFMultiple.With())}
 	}
 
 	rec := spfs[0]
@@ -79,25 +78,28 @@ func (SPF) Run(ctx context.Context, t engine.Target, d engine.Deps) []finding.Fi
 // sends mail, so the verdict is softer.
 func missingSPF(m mailProfile) finding.Finding {
 	if m.noMail() {
-		return finding.Finding{ID: idSPFPresent, Area: finding.AreaEmail, Tier: finding.TierPassive,
-			Status: finding.StatusWarn, Severity: finding.SeverityMedium, Fixer: finding.FixerOrganization,
-			Detail: `the domain does not receive email and publishes no SPF record: publish "v=spf1 -all" so that nobody can send mail in its name`}
+		f := finding.Finding{ID: idSPFPresent, Area: finding.AreaEmail, Tier: finding.TierPassive,
+			Status: finding.StatusWarn, Severity: finding.SeverityMedium, Fixer: finding.FixerOrganization}
+		f.Explain(message.SPFAbsentNoMail.With())
+		return f
 	}
-	return spfFail(idSPFPresent, finding.SeverityHigh, nil, "no SPF record published")
+	return spfFail(idSPFPresent, finding.SeverityHigh, nil, message.SPFAbsent.With())
 }
 
 func spfUnknown(err error) []finding.Finding {
 	var out []finding.Finding
 	for _, id := range []string{idSPFPresent, idSPFPolicy, idSPFLookups} {
-		out = append(out, finding.Unknown(id, finding.AreaEmail, finding.TierPassive, err.Error()))
+		out = append(out, finding.Unknown(id, finding.AreaEmail, finding.TierPassive, message.FromError(err)))
 	}
 	return out
 }
 
-func spfFail(id string, sev finding.Severity, evidence []string, detail string) finding.Finding {
-	return finding.Finding{ID: id, Area: finding.AreaEmail, Tier: finding.TierPassive,
+func spfFail(id string, sev finding.Severity, evidence []string, why message.Msg) finding.Finding {
+	f := finding.Finding{ID: id, Area: finding.AreaEmail, Tier: finding.TierPassive,
 		Status: finding.StatusFail, Severity: sev, Fixer: finding.FixerOrganization,
-		Evidence: evidence, Detail: detail}
+		Evidence: evidence}
+	f.Explain(why)
+	return f
 }
 
 // isSPF reports whether a TXT record is an SPF record: it starts with the
@@ -202,21 +204,26 @@ func (s *spfEval) spfRecord(name string) (string, spfStatus, error) {
 func (s *spfEval) policyFinding(domain, rec string) finding.Finding {
 	qual, found, err := s.policyAll(rec, map[string]bool{domain: true})
 	if err != nil {
-		return finding.Unknown(idSPFPolicy, finding.AreaEmail, finding.TierPassive, err.Error())
+		return finding.Unknown(idSPFPolicy, finding.AreaEmail, finding.TierPassive, message.FromError(err))
 	}
 	f := finding.Finding{ID: idSPFPolicy, Area: finding.AreaEmail, Tier: finding.TierPassive,
 		Severity: finding.SeverityHigh, Fixer: finding.FixerOrganization, Evidence: []string{rec}}
 	switch {
 	case !found:
-		f.Status, f.Severity, f.Detail = finding.StatusFail, finding.SeverityMedium, "no default policy: the record has no \"all\" mechanism"
+		f.Status, f.Severity = finding.StatusFail, finding.SeverityMedium
+		f.Explain(message.SPFNoAll.With())
 	case qual == '-':
-		f.Status, f.Detail = finding.StatusPass, "hard fail (-all)"
+		f.Status = finding.StatusPass
+		f.Explain(message.SPFHardFail.With())
 	case qual == '~':
-		f.Status, f.Severity, f.Detail = finding.StatusWarn, finding.SeverityLow, "soft fail (~all): unauthorised senders are only marked"
+		f.Status, f.Severity = finding.StatusWarn, finding.SeverityLow
+		f.Explain(message.SPFSoftFail.With())
 	case qual == '?':
-		f.Status, f.Severity, f.Detail = finding.StatusFail, finding.SeverityMedium, "neutral (?all): the record states no policy"
+		f.Status, f.Severity = finding.StatusFail, finding.SeverityMedium
+		f.Explain(message.SPFNeutral.With())
 	default:
-		f.Status, f.Severity, f.Detail = finding.StatusFail, finding.SeverityCritical, "+all (or bare all): every sender is authorised"
+		f.Status, f.Severity = finding.StatusFail, finding.SeverityCritical
+		f.Explain(message.SPFPassAll.With())
 	}
 	return f
 }
@@ -261,18 +268,19 @@ func (s *spfEval) lookupsFinding(domain, rec string) finding.Finding {
 		Severity: finding.SeverityMedium, Fixer: finding.FixerOrganization, Evidence: []string{rec}}
 	switch {
 	case w.err != nil:
-		return finding.Unknown(idSPFLookups, finding.AreaEmail, finding.TierPassive, w.err.Error())
+		return finding.Unknown(idSPFLookups, finding.AreaEmail, finding.TierPassive, message.FromError(w.err))
 	case w.exceeded:
 		f.Status = finding.StatusFail
-		f.Detail = fmt.Sprintf("more than %d DNS lookups: receivers must treat this as a permanent error (RFC 7208 §4.6.4)", spfLookupLimit)
-	case w.permerr != "":
-		f.Status, f.Detail = finding.StatusFail, w.permerr
+		f.Explain(message.SPFTooManyLookups.With(spfLookupLimit))
+	case !w.permerr.IsZero():
+		f.Status = finding.StatusFail
+		f.Explain(w.permerr)
 	case w.hasPtr:
 		f.Status, f.Severity = finding.StatusWarn, finding.SeverityLow
-		f.Detail = "the ptr mechanism is deprecated and slow (RFC 7208 §5.5)"
+		f.Explain(message.SPFPtr.With())
 	default:
 		f.Status = finding.StatusPass
-		f.Detail = fmt.Sprintf("%d of %d DNS lookups", w.lookups, spfLookupLimit)
+		f.Explain(message.SPFLookupCount.With(w.lookups, spfLookupLimit))
 	}
 	return f
 }
@@ -282,7 +290,7 @@ type spfWalk struct {
 	lookups  int
 	exceeded bool
 	hasPtr   bool
-	permerr  string
+	permerr  message.Msg
 	err      error
 }
 
@@ -339,7 +347,7 @@ func (w *spfWalk) follow(target string, path map[string]bool) bool {
 		return true // macros cannot be expanded without a sender; count only
 	}
 	if path[target] {
-		w.permerr = "include/redirect loop via " + target
+		w.permerr = message.SPFLoop.With(target)
 		return false
 	}
 	rec, st, err := w.s.spfRecord(target)
@@ -348,10 +356,10 @@ func (w *spfWalk) follow(target string, path map[string]bool) bool {
 		w.err = err
 		return false
 	case st == spfNone:
-		w.permerr = target + " has no SPF record (permanent error, RFC 7208 §5.2)"
+		w.permerr = message.SPFTargetAbsent.With(target)
 		return false
 	case st == spfMultiple:
-		w.permerr = target + " publishes multiple SPF records (permanent error)"
+		w.permerr = message.SPFTargetMultiple.With(target)
 		return false
 	}
 	path[target] = true

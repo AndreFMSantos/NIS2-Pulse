@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"testing"
 
+	"github.com/AndreFMSantos/NIS2-Pulse/internal/catalog/message"
 	"github.com/AndreFMSantos/NIS2-Pulse/internal/finding"
 )
 
@@ -29,7 +30,7 @@ func TestFindingJSONIsStable(t *testing.T) {
 }
 
 func TestOptionalFieldsAreOmitted(t *testing.T) {
-	f := finding.Unknown("dns.caa", finding.AreaDNS, finding.TierPassive, "resolver timeout")
+	f := finding.Unknown("dns.caa", finding.AreaDNS, finding.TierPassive, message.Verbatim("resolver timeout"))
 	got, err := json.Marshal(f)
 	if err != nil {
 		t.Fatal(err)
@@ -41,7 +42,7 @@ func TestOptionalFieldsAreOmitted(t *testing.T) {
 }
 
 func TestUnknownHasNoSeverity(t *testing.T) {
-	f := finding.Unknown("x", finding.AreaEmail, finding.TierActive, "d")
+	f := finding.Unknown("x", finding.AreaEmail, finding.TierActive, message.Verbatim("d"))
 	if f.Status != finding.StatusUnknown || f.Severity != "" || f.Tier != finding.TierActive {
 		t.Fatalf("unexpected unknown finding: %+v", f)
 	}

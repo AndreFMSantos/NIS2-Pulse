@@ -7,7 +7,8 @@
 //
 //   - the first scan (and the first one after switching between passive and
 //     active mode) is a silent baseline;
-//   - only a change for the worse is news; an unchanged failure is not repeated;
+//   - only a change for the worse is news; an unchanged failure is not repeated,
+//     unless the operator asks for a periodic reminder of what is still failing;
 //   - checks that exist only because the tool was upgraded join the baseline;
 //   - a check that stops producing a verdict is reported only after it has been
 //     blind for three scans in a row, and once;
@@ -68,12 +69,18 @@ type State struct {
 	UpdatedAt     time.Time        `json:"updated_at"`
 	Findings      map[string]Entry `json:"findings"`
 	ScanFailures  int              `json:"scan_failures,omitempty"`
+	// RemindedAt is when the current reminder period started. It is zero while
+	// reminders are off.
+	RemindedAt time.Time `json:"reminded_at,omitzero"`
 }
 
 // Options tune what counts as news.
 type Options struct {
 	// NotifyResolved also reports findings that got better.
 	NotifyResolved bool
+	// RemindDays, when positive, repeats the open failures every so many
+	// calendar days (UTC). Zero turns reminders off.
+	RemindDays int
 }
 
 // Snapshot is a status with its severity.
@@ -97,6 +104,9 @@ type Changes struct {
 	Degraded       []Change
 	Improved       []Change
 	LostVisibility []Change
+	// Reminder lists the failures still open when a reminder is due, without
+	// those already in Degraded or LostVisibility.
+	Reminder []Change
 
 	notifyResolved bool
 }
@@ -106,7 +116,7 @@ func (c Changes) Alert() bool {
 	if c.Baseline {
 		return false
 	}
-	return len(c.Degraded) > 0 || len(c.LostVisibility) > 0 || (c.notifyResolved && len(c.Improved) > 0)
+	return len(c.Degraded) > 0 || len(c.LostVisibility) > 0 || len(c.Reminder) > 0 || (c.notifyResolved && len(c.Improved) > 0)
 }
 
 func isVerdict(s finding.Status) bool {
@@ -175,7 +185,49 @@ func Compare(prev *State, r report.Result, o Options) (State, Changes) {
 	sortChanges(ch.Degraded)
 	sortChanges(ch.Improved)
 	sortChanges(ch.LostVisibility)
+	if o.RemindDays > 0 {
+		now := next.UpdatedAt
+		switch {
+		case baseline || prev.RemindedAt.IsZero():
+			next.RemindedAt = now
+		case daysBetween(prev.RemindedAt, now) >= o.RemindDays:
+			next.RemindedAt = now
+			ch.Reminder = openFailures(next, ch.Degraded, ch.LostVisibility)
+		default:
+			next.RemindedAt = prev.RemindedAt
+		}
+	}
 	return next, ch
+}
+
+// daysBetween counts calendar days in UTC, so that a daily timer that runs a few
+// minutes early does not postpone a reminder by a whole day.
+func daysBetween(from, to time.Time) int {
+	day := func(t time.Time) time.Time {
+		y, m, d := t.UTC().Date()
+		return time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
+	}
+	return int(day(to).Sub(day(from)) / (24 * time.Hour))
+}
+
+// openFailures lists the findings whose last verdict was a failure, including
+// those that cannot be seen now, except the ones in already.
+func openFailures(st State, already ...[]Change) []Change {
+	skip := map[string]bool{}
+	for _, cs := range already {
+		for _, c := range cs {
+			skip[c.ID] = true
+		}
+	}
+	var out []Change
+	for id, e := range st.Findings {
+		if e.Verdict != finding.StatusFail || skip[id] {
+			continue
+		}
+		out = append(out, Change{ID: id, Area: e.Area, To: Snapshot{e.Status, e.VerdictSeverity}})
+	}
+	sortChanges(out)
+	return out
 }
 
 func sortChanges(cs []Change) {
@@ -216,16 +268,18 @@ type Msg struct {
 }
 
 type words struct {
-	worsened, resolved, blind, more, newOne string
-	status                                  map[finding.Status]string
-	severity                                map[finding.Severity]string
-	was                                     string
-	title                                   func(domain string, degraded, blind, resolved int) string
-	failTitle, failBody                     string
+	worsened, resolved, blind, more, newOne, open string
+	reminderTitle                                 string
+	status                                        map[finding.Status]string
+	severity                                      map[finding.Severity]string
+	was                                           string
+	title                                         func(domain string, degraded, blind, resolved int) string
+	failTitle, failBody                           string
 }
 
 var texts = map[catalog.Lang]words{
 	catalog.PT: {
+		open: "Ainda por resolver", reminderTitle: "nis2-pulse: %s: lembrete: %d falha(s) por resolver",
 		worsened: "Piorou", resolved: "Resolvido", blind: "Sem veredito há 3 verificações seguidas", more: "e mais %d", newOne: "novo", was: "antes",
 		status: map[finding.Status]string{
 			finding.StatusPass: "passou", finding.StatusWarn: "aviso", finding.StatusFail: "falha",
@@ -248,6 +302,7 @@ var texts = map[catalog.Lang]words{
 		failBody:  "%d verificações seguidas não conseguiram correr (resolvedor inacessível ou domínio inexistente). O estado anterior foi mantido.",
 	},
 	catalog.EN: {
+		open: "Still open", reminderTitle: "nis2-pulse: %s: reminder: %d open failure(s)",
 		worsened: "Worsened", resolved: "Resolved", blind: "No verdict for 3 scans in a row", more: "and %d more", newOne: "new", was: "was",
 		status: map[finding.Status]string{
 			finding.StatusPass: "passed", finding.StatusWarn: "warning", finding.StatusFail: "failure",
@@ -301,9 +356,28 @@ func Message(lang catalog.Lang, domain string, ch Changes) Msg {
 		}
 		return fmt.Sprintf("- %s (%s): %s (%s)", title, id, now, was)
 	}
+	openLine := func(c Change) string {
+		title := c.ID
+		if e, ok := catalog.Lookup(lang, c.ID); ok {
+			title = e.Title
+		}
+		id := c.ID
+		if !idOK.MatchString(id) {
+			id = "?"
+		}
+		// A blind finding keeps the severity of the failure last seen.
+		now := w.status[finding.StatusFail]
+		if s, ok := w.severity[c.To.Severity]; ok {
+			now += ", " + s
+		}
+		if c.To.Status != finding.StatusFail {
+			now += "; " + w.status[c.To.Status]
+		}
+		return fmt.Sprintf("- %s (%s): %s", title, id, now)
+	}
 	var body strings.Builder
 	left := 0
-	section := func(head string, cs []Change) {
+	section := func(head string, cs []Change, line func(Change) string) {
 		if len(cs) == 0 {
 			return
 		}
@@ -325,11 +399,12 @@ func Message(lang catalog.Lang, domain string, ch Changes) Msg {
 			body.WriteString(l)
 		}
 	}
-	section(w.worsened, ch.Degraded)
-	section(w.blind, ch.LostVisibility)
+	section(w.worsened, ch.Degraded, line)
+	section(w.blind, ch.LostVisibility, line)
 	if ch.notifyResolved {
-		section(w.resolved, ch.Improved)
+		section(w.resolved, ch.Improved, line)
 	}
+	section(w.open, ch.Reminder, openLine)
 	if left > 0 {
 		body.WriteString("… " + fmt.Sprintf(w.more, left) + "\n")
 	}
@@ -341,7 +416,14 @@ func Message(lang catalog.Lang, domain string, ch Changes) Msg {
 		}
 	}
 	m := Msg{Title: w.title(domain, len(ch.Degraded), len(ch.LostVisibility), len(ch.Improved)), Body: strings.TrimRight(body.String(), "\n")}
+	reminderOnly := len(ch.Reminder) > 0 && len(ch.Degraded) == 0 && len(ch.LostVisibility) == 0 &&
+		(!ch.notifyResolved || len(ch.Improved) == 0)
+	if reminderOnly {
+		m.Title = fmt.Sprintf(w.reminderTitle, domain, len(ch.Reminder))
+	}
 	switch {
+	case reminderOnly:
+		m.Priority, m.Tags = 3, []string{"repeat"}
 	case worst >= 40:
 		m.Priority, m.Tags = 5, []string{"rotating_light"}
 	case worst >= 25:

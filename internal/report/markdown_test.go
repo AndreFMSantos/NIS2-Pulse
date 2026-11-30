@@ -84,7 +84,7 @@ func TestFindingsToFixAreOrderedBySeverityAndExplained(t *testing.T) {
 	}
 	sec := out[strings.Index(out, "## Pontos a corrigir"):strings.Index(out, "## Resultados positivos")]
 	for _, want := range []string{
-		"**Porquê:**", "**Como corrigir:**", "**Como verificar:**", "**Fontes:**", "_dmarc.example.pt", "RFC 9989",
+		"**Porquê:**", "**Como corrigir:**", "**Como verificar:**", "**Fontes e enquadramento (anexo A):** fontes técnicas N1", "_dmarc.example.pt",
 		"v=spf1 ~all", "Quem corrige: fornecedor",
 	} {
 		if !strings.Contains(sec, want) {
@@ -329,7 +329,7 @@ func TestGuidanceIsLabelledNonBindingAndLegalScopeIsExplained(t *testing.T) {
 	}}
 	out := render(t, r)
 	for _, want := range []string{
-		"**Orientação europeia (não vinculativa):**", "ENISA", "ponto 6.7.2, al. k)", "só para as entidades por ele abrangidas",
+		"### A.2 Orientação europeia (não vinculativa)", "orientação O1", "ENISA", "ponto 6.7.2, al. k)", "só para as entidades por ele abrangidas",
 		"DNS-based authentication of named entities (DANE)",
 	} {
 		if !strings.Contains(out, want) {
@@ -346,7 +346,11 @@ func TestEntriesWithoutAnyProvisionHaveNoFramingBlock(t *testing.T) {
 		{ID: "dns.caa.present", Area: finding.AreaDNS, Status: finding.StatusWarn, Severity: finding.SeverityLow},
 	}}
 	out := render(t, r)
-	if strings.Contains(out, "**Enquadramento**") || strings.Contains(out, "**Orientação europeia") {
+	// CAA has technical sources, so the annex exists, with no other part.
+	if !strings.Contains(out, "### A.1 Fontes técnicas") {
+		t.Fatalf("expected the annex with its technical part:\n%s", out)
+	}
+	if strings.Contains(out, "Enquadramento legal") || strings.Contains(out, "enquadramento legal") || strings.Contains(out, "Orientação europeia") || strings.Contains(out, "orientação O") {
 		t.Errorf("CAA has no provision that names it; the report must not invent one:\n%s", out)
 	}
 }

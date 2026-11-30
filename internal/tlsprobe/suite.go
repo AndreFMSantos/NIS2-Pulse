@@ -3,7 +3,7 @@
 //
 // crypto/tls cannot do this: it never offers SSLv3, export, NULL or anonymous
 // suites and refuses to negotiate what it considers broken, which is exactly
-// what an auditor must detect. The probe sends a hand-built ClientHello, reads
+// what a checker must detect. The probe sends a hand-built ClientHello, reads
 // only the server's first answer (ServerHello or alert) and closes: it never
 // completes a handshake, sends no application data and needs no certificate
 // validation, because it makes no trust decision.

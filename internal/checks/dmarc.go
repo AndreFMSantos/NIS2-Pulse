@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/AndreFMSantos/NIS2-Pulse/internal/catalog/message"
 	"github.com/AndreFMSantos/NIS2-Pulse/internal/dnsx"
 	"github.com/AndreFMSantos/NIS2-Pulse/internal/engine"
 	"github.com/AndreFMSantos/NIS2-Pulse/internal/finding"
@@ -37,7 +38,7 @@ func (DMARC) Run(ctx context.Context, t engine.Target, d engine.Deps) []finding.
 	unknown := func(err error) []finding.Finding {
 		var out []finding.Finding
 		for _, id := range []string{idDMARCPresent, idDMARCPolicy, idDMARCEnforcement, idDMARCReporting} {
-			out = append(out, finding.Unknown(id, finding.AreaEmail, finding.TierPassive, err.Error()))
+			out = append(out, finding.Unknown(id, finding.AreaEmail, finding.TierPassive, message.FromError(err)))
 		}
 		return out
 	}
@@ -47,8 +48,7 @@ func (DMARC) Run(ctx context.Context, t engine.Target, d engine.Deps) []finding.
 		return unknown(err)
 	}
 	if multiple != nil {
-		return []finding.Finding{dmarcFail(idDMARCPresent, finding.SeverityHigh, multiple,
-			"multiple DMARC records: receivers discard them all (RFC 9989 section 4.10)")}
+		return []finding.Finding{dmarcFail(idDMARCPresent, finding.SeverityHigh, multiple, message.DMARCMultiple.With())}
 	}
 	if found == nil {
 		return []finding.Finding{missingDMARC(detectMail(ctx, d.DNS, t.Domain))}
@@ -62,7 +62,7 @@ func (DMARC) Run(ctx context.Context, t engine.Target, d engine.Deps) []finding.
 		Status: finding.StatusPass, Severity: finding.SeverityHigh, Fixer: finding.FixerOrganization,
 		Evidence: []string{rec}}
 	if inherited {
-		present.Detail = "inherited from " + owner + " (found by the DNS Tree Walk, RFC 9989 section 4.10)"
+		present.Explain(message.DMARCInherited.With(owner))
 	}
 
 	return []finding.Finding{
@@ -76,17 +76,20 @@ func (DMARC) Run(ctx context.Context, t engine.Target, d engine.Deps) []finding.
 // missingDMARC judges the absence of a DMARC record, like missingSPF.
 func missingDMARC(m mailProfile) finding.Finding {
 	if m.noMail() {
-		return finding.Finding{ID: idDMARCPresent, Area: finding.AreaEmail, Tier: finding.TierPassive,
-			Status: finding.StatusWarn, Severity: finding.SeverityMedium, Fixer: finding.FixerOrganization,
-			Detail: `the domain does not receive email and publishes no DMARC record: publish "v=DMARC1; p=reject;" so that mail claiming to come from it is rejected`}
+		f := finding.Finding{ID: idDMARCPresent, Area: finding.AreaEmail, Tier: finding.TierPassive,
+			Status: finding.StatusWarn, Severity: finding.SeverityMedium, Fixer: finding.FixerOrganization}
+		f.Explain(message.DMARCAbsentNoMail.With())
+		return f
 	}
-	return dmarcFail(idDMARCPresent, finding.SeverityHigh, nil, "no DMARC record published")
+	return dmarcFail(idDMARCPresent, finding.SeverityHigh, nil, message.DMARCAbsent.With())
 }
 
-func dmarcFail(id string, sev finding.Severity, evidence []string, detail string) finding.Finding {
-	return finding.Finding{ID: id, Area: finding.AreaEmail, Tier: finding.TierPassive,
+func dmarcFail(id string, sev finding.Severity, evidence []string, why message.Msg) finding.Finding {
+	f := finding.Finding{ID: id, Area: finding.AreaEmail, Tier: finding.TierPassive,
 		Status: finding.StatusFail, Severity: sev, Fixer: finding.FixerOrganization,
-		Evidence: evidence, Detail: detail}
+		Evidence: evidence}
+	f.Explain(why)
+	return f
 }
 
 // dmarcRecords keeps the TXT records whose first tag is v=DMARC1.
@@ -132,12 +135,14 @@ func dmarcPolicy(rec string, tags map[string]string, inherited bool) finding.Fin
 	}
 	switch {
 	case !validPolicy(pol):
-		f.Status, f.Detail = finding.StatusFail, "the p tag is missing or has an invalid value"
+		f.Status = finding.StatusFail
+		f.Explain(message.DMARCBadPolicy.With())
 	case pol == "none":
 		f.Status, f.Severity = finding.StatusWarn, finding.SeverityMedium
-		f.Detail = src + "=none: monitoring only, spoofed mail is still delivered"
+		f.Explain(message.DMARCMonitorOnly.With(src))
 	default:
-		f.Status, f.Detail = finding.StatusPass, src+"="+pol
+		f.Status = finding.StatusPass
+		f.Explain(message.DMARCPolicyValue.With(src, pol))
 	}
 	return f
 }
@@ -151,23 +156,27 @@ func dmarcEnforcement(rec string, tags map[string]string) finding.Finding {
 
 	if strings.EqualFold(tags["t"], "y") && (pol == "quarantine" || pol == "reject") {
 		f.Status = finding.StatusWarn
-		f.Detail = "t=y: test mode, receivers are asked to apply one level below p=" + pol + " (RFC 9989 section 4.7); remove it when the rollout is over"
+		f.Explain(message.DMARCTesting.With(pol))
 		return f
 	}
 	raw, ok := tags["pct"]
 	if !ok {
-		f.Status, f.Detail = finding.StatusPass, "the policy applies to every message that fails DMARC"
+		f.Status = finding.StatusPass
+		f.Explain(message.DMARCFullyApplied.With())
 		return f
 	}
-	const removed = "RFC 9989 removed the pct tag, so receivers that follow it ignore it, while older ones still apply it"
+	removed := message.DMARCPctRemoved.With()
 	n, err := strconv.Atoi(raw)
 	switch {
 	case err != nil || n < 0 || n > 100:
-		f.Status, f.Detail = finding.StatusWarn, "pct has an invalid value: "+raw+"; "+removed
+		f.Status = finding.StatusWarn
+		f.Explain(message.DMARCPctInvalid.With(raw, removed))
 	case n < 100:
-		f.Status, f.Detail = finding.StatusWarn, "pct="+raw+": policy applies to only "+raw+"% of messages on receivers that still honour it; "+removed+" (use t=y for testing)"
+		f.Status = finding.StatusWarn
+		f.Explain(message.DMARCPctPartial.With(raw, removed))
 	default:
-		f.Status, f.Detail = finding.StatusPass, "pct=100 is the default; "+removed
+		f.Status = finding.StatusPass
+		f.Explain(message.DMARCPctDefault.With(removed))
 	}
 	return f
 }
@@ -179,7 +188,8 @@ func dmarcReporting(rec string, tags map[string]string) finding.Finding {
 		f.Status, f.Evidence = finding.StatusPass, []string{"rua=" + rua}
 		return f
 	}
-	f.Status, f.Detail = finding.StatusWarn, "no aggregate reports (rua) requested, so spoofing attempts stay invisible"
+	f.Status = finding.StatusWarn
+	f.Explain(message.DMARCNoReports.With())
 	return f
 }
 

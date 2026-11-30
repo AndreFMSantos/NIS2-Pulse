@@ -401,3 +401,46 @@ func TestWatchLoopStopsAtOnceOnADamagedStateFile(t *testing.T) {
 		t.Errorf("the loop went on after the state file was found unusable (%d sleeps)", sleeps)
 	}
 }
+
+func TestWatchRemindsOfAnOpenFailureAndRetriesIfDeliveryFails(t *testing.T) {
+	n := &fakeNotifier{}
+	a, dir := watchApp(t, degraded(), n, withURL)
+	start := time.Date(2026, 11, 1, 7, 15, 0, 0, time.UTC)
+	a.now = func() time.Time { return start }
+	if code := a.run([]string{"watch", "--remind-days", "30", "example.com"}); code != 0 {
+		t.Fatal("baseline failed")
+	}
+	runDay := func(day int) int {
+		b, _, _ := newTestApp(degraded(), nil)
+		b.stateDir = func() string { return dir }
+		b.getenv = func(k string) string { return withURL[k] }
+		b.newNotifier = func(string) (notifier, error) { return n, nil }
+		b.now = func() time.Time { return start.AddDate(0, 0, day) }
+		return b.run([]string{"watch", "--remind-days", "30", "example.com"})
+	}
+	if code := runDay(29); code != 0 || len(n.sent) != 0 {
+		t.Fatalf("day 29: exit %d, %d notifications", code, len(n.sent))
+	}
+	n.err = errors.New("ntfy is down")
+	if code := runDay(30); code != 1 {
+		t.Fatalf("day 30 with a failed delivery: exit %d", code)
+	}
+	n.err = nil
+	if code := runDay(31); code != 0 || len(n.sent) != 1 || !strings.Contains(n.sent[0].Body, "email.dmarc.present") {
+		t.Fatalf("day 31: exit %d, notifications %+v", code, n.sent)
+	}
+	if code := runDay(32); code != 0 || len(n.sent) != 1 {
+		t.Errorf("day 32: exit %d, %d notifications", code, len(n.sent))
+	}
+}
+
+func TestWatchRejectsAnInvalidReminderPeriod(t *testing.T) {
+	for _, v := range []string{"-1", "366"} {
+		a, _ := watchApp(t, degraded(), &fakeNotifier{}, withURL)
+		var errb strings.Builder
+		a.stderr = &errb
+		if code := a.run([]string{"watch", "--remind-days", v, "example.com"}); code != 2 || !strings.Contains(errb.String(), "--remind-days must be") {
+			t.Errorf("--remind-days %s: exit %d, %q", v, code, errb.String())
+		}
+	}
+}

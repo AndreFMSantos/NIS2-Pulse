@@ -8,7 +8,7 @@ var pt = map[string]Entry{
 	// ---- Correio: perfil, SPF, DKIM, DMARC ----
 	"email.mx.profile": {
 		Title:   "Perfil de correio (registos MX)",
-		Why:     "Os registos MX dizem quem recebe o email do domínio. Um domínio sem MX recebe mal, mas pode continuar a ser usado para enviar ou falsificar email, por isso a avaliação de SPF e DMARC depende deste perfil.",
+		Why:     "Os registos MX dizem quem recebe o email do domínio. Sem registos MX, quem envia tenta entregar no próprio endereço do domínio (registos A ou AAAA). Para dizer que não recebe email usa-se um MX nulo. Mesmo sem receber, o domínio pode continuar a ser usado para enviar ou falsificar email, por isso a avaliação de SPF e DMARC depende deste perfil.",
 		Fix:     "Se o domínio não recebe email, declare um MX nulo (RFC 7505). Se recebe, confirme que os MX apontam para os servidores certos.",
 		Example: "{{domain}}. IN MX 0 .",
 		Verify:  "dig +short MX {{domain}}",
@@ -81,7 +81,7 @@ var pt = map[string]Entry{
 	},
 	"email.dmarc.enforcement": {
 		Title:  "A política DMARC é aplicada na totalidade",
-		Why:    "Com t=y (modo de teste) ou com pct abaixo de 100, parte das mensagens falsificadas escapa à política. Servem para uma subida gradual, não para ficar assim. O RFC 9989 retirou a etiqueta pct e criou a t.",
+		Why:    "Com t=y (modo de teste), o dono do domínio pede que se aplique um nível abaixo da política: quarantine em vez de reject, ou nada em vez de quarantine. Com pct abaixo de 100, os recetores que ainda seguem a norma antiga podem aplicar a política só a parte das mensagens. Servem para uma subida gradual, não para ficar assim. O RFC 9989 retirou a etiqueta pct e criou a t.",
 		Fix:    "Retire t=y (o valor por omissão é t=n) e a etiqueta pct quando a subida terminar.",
 		Verify: "dig +short TXT _dmarc.{{domain}}",
 	},
@@ -95,14 +95,14 @@ var pt = map[string]Entry{
 	// ---- Correio: MTA-STS, TLS-RPT, DANE, STARTTLS ----
 	"email.mtasts.record": {
 		Title:   "Registo MTA-STS",
-		Why:     "O MTA-STS (RFC 8461) obriga os servidores que enviam para o domínio a usar TLS com um certificado válido. Sem ele, um atacante na rede pode forçar o envio em claro (ataque de downgrade).",
+		Why:     "Com o MTA-STS (RFC 8461) em modo enforce, os servidores que o suportam só entregam correio ao domínio por TLS com um certificado válido. Sem ele, um atacante na rede pode forçar o envio em claro (ataque de downgrade).",
 		Fix:     "Publique o registo e sirva a política em HTTPS. O id tem de mudar sempre que a política mudar (por exemplo, a data).",
 		Example: "_mta-sts.{{domain}}. IN TXT \"v=STSv1; id=20261109T000000\"\n; ficheiro https://mta-sts.{{domain}}/.well-known/mta-sts.txt\nversion: STSv1\nmode: testing\nmx: <servidor-mx>\nmax_age: 86400",
 		Verify:  "dig +short TXT _mta-sts.{{domain}}",
 	},
 	"email.mtasts.fetch": {
 		Title:  "A política MTA-STS pode ser descarregada",
-		Why:    "O registo só vale se a política existir em HTTPS, com certificado válido, sem redirecionamentos, em texto simples e com menos de 64 KiB.",
+		Why:    "O registo só serve se a política puder ser descarregada por HTTPS, com um certificado válido, resposta 200 e sem redirecionamentos. O RFC 8461 recomenda também que quem envia confirme que o ficheiro vem como texto simples (text/plain) e sugere um tamanho máximo de 64 KiB, que cada remetente pode impor.",
 		Fix:    "Sirva o ficheiro em https://mta-sts.{{domain}}/.well-known/mta-sts.txt com Content-Type text/plain, certificado válido para mta-sts.{{domain}} e sem redirecionar.",
 		Verify: "curl -sS -i https://mta-sts.{{domain}}/.well-known/mta-sts.txt",
 	},
@@ -114,7 +114,7 @@ var pt = map[string]Entry{
 	},
 	"email.mtasts.mx": {
 		Title:  "A política MTA-STS cobre os servidores MX reais",
-		Why:    "Em modo enforce, um MX que a política não liste deixa de receber email: quem envia recusa entregar. É um erro frequente ao mudar de fornecedor de email.",
+		Why:    "Em modo enforce, os servidores que aplicam a política recusam entregar a um MX que ela não liste. É um erro frequente ao mudar de fornecedor de email.",
 		Fix:    "Faça coincidir as linhas mx: da política com os MX atuais do DNS (admitem-se padrões como *.fornecedor.exemplo) e aumente o id do registo.",
 		Verify: "dig +short MX {{domain}}\ncurl -sS https://mta-sts.{{domain}}/.well-known/mta-sts.txt",
 	},
@@ -141,7 +141,7 @@ var pt = map[string]Entry{
 	"email.dane.params": {
 		Title:  "Parâmetros dos registos TLSA",
 		Why:    "O uso, o seletor e o tipo de correspondência têm de ser valores definidos e o tamanho dos dados tem de bater certo, senão o registo é inutilizável.",
-		Fix:    "Use os valores habituais: 3 1 1 (DANE-EE, chave pública, SHA-256) ou 2 1 1 (DANE-TA).",
+		Fix:    "Use os valores habituais: 3 1 1 (DANE-EE, chave pública, SHA-256) ou, em segunda escolha, 2 0 1 (DANE-TA, certificado completo, SHA-256).",
 		Verify: "dig +short TLSA _25._tcp.<servidor-mx>",
 	},
 	"email.dane.match": {
@@ -184,7 +184,7 @@ var pt = map[string]Entry{
 	},
 	"dns.dnssec.algorithm": {
 		Title:  "Algoritmo de assinatura do DNSSEC",
-		Why:    "Algoritmos baseados em SHA-1 (5 e 7) estão desaconselhados (RFC 9904), tal como um DS apenas com digest SHA-1.",
+		Why:    "Alguns algoritmos e resumos antigos já não podem ser usados. O RFC 9905 diz que não podem ser usados para assinar com SHA-1 (RSASHA1 e RSASHA1-NSEC3-SHA1, 5 e 7) nem para criar registos DS com eles, e o registo da IANA também proíbe o digest SHA-1 no DS. Esses casos aparecem como falha. Aparecem como aviso o RSASHA512, que o registo não recomenda para assinar, e um digest proibido publicado ao lado de um aceite.",
 		Fix:    "Mude para ECDSA P-256 (13) ou Ed25519 (15) no fornecedor de DNS e use digest SHA-256 no DS.",
 		Verify: "dig +short DNSKEY {{domain}}\ndig +short DS {{domain}}",
 	},
@@ -196,15 +196,15 @@ var pt = map[string]Entry{
 	},
 	"dns.caa.present": {
 		Title:   "Registos CAA",
-		Why:     "O CAA (RFC 8659) diz que autoridades de certificação podem emitir certificados para o domínio. Sem CAA, qualquer CA pública pode.",
+		Why:     "O CAA (RFC 8659) diz que autoridades de certificação podem emitir certificados para o domínio. Se um nome não tiver CAA, vale o do primeiro nome acima que o tiver, que pode ser uma terminação como o TLD. Se não houver CAA em nenhum nível, o CAA não limita que CA pública pode emitir.",
 		Fix:     "Publique um registo CAA com a CA que usa e, se quiser, um contacto para incidentes.",
 		Example: "{{domain}}. IN CAA 0 issue \"letsencrypt.org\"\n{{domain}}. IN CAA 0 iodef \"mailto:seguranca@{{domain}}\"",
 		Verify:  "dig +short CAA {{domain}}",
 	},
 	"dns.caa.issue": {
 		Title:  "O CAA restringe quem pode emitir",
-		Why:    "Um CAA só com iodef ou issuewild restringe pouco. issue \";\" proíbe toda a emissão, o que é correto para um domínio sem certificados.",
-		Fix:    "Acrescente uma linha issue por cada CA autorizada.",
+		Why:    "As linhas issue dizem que CA podem emitir certificados. As linhas issuewild só contam para certificados wildcard (como *.exemplo.pt) e, se existirem, substituem as issue nesses certificados. Por isso, só com issuewild os restantes certificados ficam sem restrição, e só com iodef nada fica restringido. issue \";\" não autoriza ninguém, mas uma linha issuewild com uma CA continua a permitir wildcards.",
+		Fix:    "Acrescente uma linha issue por cada CA autorizada. Se não usa certificados wildcard, acrescente também issuewild \";\". Se não usa certificado nenhum, use issue \";\" e não deixe linhas issuewild que autorizem uma CA.",
 		Verify: "dig +short CAA {{domain}}",
 	},
 	"dns.caa.iodef": {
@@ -218,7 +218,7 @@ var pt = map[string]Entry{
 	// ---- Transporte: TLS ----
 	"transport.tls.legacy": {
 		Title:   "Versões antigas de TLS ativas",
-		Why:     "SSLv3, TLS 1.0 e TLS 1.1 têm fraquezas conhecidas e foram retiradas pelo RFC 8996. Aceitá-las permite ataques de downgrade.",
+		Why:     "SSLv3, TLS 1.0 e TLS 1.1 têm fraquezas conhecidas e foram retiradas pelas normas (SSLv3 pelo RFC 7568; TLS 1.0 e 1.1 pelo RFC 8996). Aceitá-las permite ataques de downgrade.",
 		Fix:     "Desative-as no servidor web ou no balanceador.",
 		Example: "# nginx\nssl_protocols TLSv1.2 TLSv1.3;",
 		Verify:  "# Deve falhar. Versões recentes do openssl podem exigir -cipher 'DEFAULT:@SECLEVEL=0'\nopenssl s_client -connect {{domain}}:443 -servername {{domain}} -tls1_1",
@@ -231,8 +231,8 @@ var pt = map[string]Entry{
 		Verify:  "openssl s_client -connect {{domain}}:443 -servername {{domain}} -tls1_3",
 	},
 	"transport.tls.weakciphers": {
-		Title:   "Suites de cifras partidas",
-		Why:     "Suites NULL, EXPORT, anónimas, RC4, DES ou 3DES não oferecem proteção real. A gravidade segue a pior suite aceite.",
+		Title:   "Suites de cifras fracas ou partidas",
+		Why:     "As suites NULL, EXPORT, anónimas, RC4 e DES não dão proteção real e aparecem como falha; o mesmo acontece com RC2 e MD5. O 3DES e o IDEA são fracos, mas menos graves: aparecem como aviso. Para o 3DES, o RFC 9325 diz que não se deve usar, porque vale menos de 128 bits de segurança. A gravidade segue a pior suite aceite.",
 		Fix:     "Restrinja a lista de suites às recomendadas (AEAD com ECDHE).",
 		Example: "# nginx\nssl_ciphers ECDHE+AESGCM:ECDHE+CHACHA20;\nssl_prefer_server_ciphers off;",
 		Verify:  "# Deve falhar\nopenssl s_client -connect {{domain}}:443 -servername {{domain}} -cipher 'aNULL:eNULL:EXPORT:RC4:DES'",
@@ -321,7 +321,7 @@ var pt = map[string]Entry{
 	},
 	"transport.hsts.header": {
 		Title:   "HSTS (Strict-Transport-Security)",
-		Why:     "O HSTS (RFC 6797) obriga o browser a usar sempre HTTPS, o que impede ataques de downgrade e de interceção na primeira ligação sem cifra.",
+		Why:     "Depois de receber o cabeçalho HSTS (RFC 6797), o browser passa a usar sempre HTTPS neste site, o que dificulta ataques de downgrade e de interceção nas visitas seguintes. A primeira visita continua exposta, a não ser que o browser já conheça o site por uma lista pré-carregada.",
 		Fix:     "Envie o cabeçalho em todas as respostas HTTPS. Comece com um valor baixo e suba.",
 		Example: "Strict-Transport-Security: max-age=31536000; includeSubDomains",
 		Verify:  "curl -sSI https://{{domain}} | grep -i strict-transport-security",

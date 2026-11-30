@@ -1,0 +1,10 @@
+{
+  "lang": "pt",
+  "ntfy_url_file": "",
+  "state_dir": "/state",
+  "domains": [
+    { "domain": "example.pt", "every": "24h", "active": false, "remind_days": 30 },
+    { "domain": "example.org", "every": "24h", "dkim_selectors": ["mail"], "subdomains": [] }
+  ],
+  "sources_every_days": 30
+}

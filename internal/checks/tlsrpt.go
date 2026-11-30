@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 
+	"github.com/AndreFMSantos/NIS2-Pulse/internal/catalog/message"
 	"github.com/AndreFMSantos/NIS2-Pulse/internal/engine"
 	"github.com/AndreFMSantos/NIS2-Pulse/internal/finding"
 )
@@ -28,22 +29,23 @@ func (TLSRPT) Tier() finding.Tier { return finding.TierPassive }
 
 // Run implements engine.Check.
 func (TLSRPT) Run(ctx context.Context, t engine.Target, d engine.Deps) []finding.Finding {
-	one := func(status finding.Status, evidence []string, detail string) []finding.Finding {
+	one := func(status finding.Status, evidence []string, why message.Msg) []finding.Finding {
 		f := finding.Finding{ID: idTLSRPTRecord, Area: finding.AreaEmail, Tier: finding.TierPassive,
-			Status: status, Evidence: evidence, Detail: detail}
+			Status: status, Evidence: evidence}
+		f.Explain(why)
 		if status == finding.StatusPass || status == finding.StatusWarn || status == finding.StatusFail {
 			f.Severity, f.Fixer = finding.SeverityLow, finding.FixerOrganization
 		}
 		return []finding.Finding{f}
 	}
 	unknown := func(err error) []finding.Finding {
-		return []finding.Finding{finding.Unknown(idTLSRPTRecord, finding.AreaEmail, finding.TierPassive, err.Error())}
+		return []finding.Finding{finding.Unknown(idTLSRPTRecord, finding.AreaEmail, finding.TierPassive, message.FromError(err))}
 	}
 
 	if m := detectMail(ctx, d.DNS, t.Domain); !m.known {
 		return unknown(m.err)
 	} else if m.noMail() {
-		return one(finding.StatusInfo, nil, "the domain does not receive email, so TLS reports do not apply")
+		return one(finding.StatusInfo, nil, message.TLSRPTNoMail.With())
 	}
 
 	recs, err := lookupTXT(ctx, d.DNS, "_smtp._tls."+t.Domain)
@@ -59,20 +61,18 @@ func (TLSRPT) Run(ctx context.Context, t engine.Target, d engine.Deps) []finding
 			return unknown(err)
 		}
 		if len(stsRecords(sts)) > 0 {
-			return one(finding.StatusWarn, nil,
-				"MTA-STS is published but there is no TLS-RPT record: you will not learn when the policy blocks or fails to protect mail")
+			return one(finding.StatusWarn, nil, message.TLSRPTMissingWithSTS.With())
 		}
-		return one(finding.StatusInfo, nil, "no TLS-RPT record; it becomes useful together with MTA-STS")
+		return one(finding.StatusInfo, nil, message.TLSRPTMissing.With())
 	case 1:
 	default:
-		return one(finding.StatusWarn, rpt, "multiple TLS-RPT records: senders ignore them all (RFC 8460 §3)")
+		return one(finding.StatusWarn, rpt, message.TLSRPTMultiple.With())
 	}
 
 	if !validRUA(rpt[0]) {
-		return one(finding.StatusFail, rpt,
-			"the record needs a rua tag with at least one mailto: or https: destination")
+		return one(finding.StatusFail, rpt, message.TLSRPTBadRUA.With())
 	}
-	return one(finding.StatusPass, rpt, "")
+	return one(finding.StatusPass, rpt, message.Msg{})
 }
 
 // tlsrptRecords keeps the TXT records whose first field is v=TLSRPTv1.

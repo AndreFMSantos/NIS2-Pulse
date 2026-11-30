@@ -1,14 +1,28 @@
 # nis2-pulse
 
-External network-surface and cryptographic-hygiene checker for domains in scope of the EU
-NIS2 Directive (2022/2555) and Portugal's Decreto-Lei 125/2025. Single static Go binary.
+External network-surface and cryptographic-hygiene checker for domains, with references to the EU
+NIS2 Directive (2022/2555) and Portugal's Decreto-Lei 125/2025. It does not decide whether a
+domain's owner is covered by them. Single static Go binary.
 
 > **Not an audit and not a certification.** nis2-pulse collects externally observable
 > technical evidence (DNS, email authentication, transport security). It cannot measure
 > processes, supply-chain management, training or internal controls, so it never reports
 > a "compliance percentage". Findings are *evidence related to* technical measures.
 
-**Status:** active development (email, DNS, transport and routing checks, PT/EN Markdown reports, and `watch` monitoring with ntfy alerts implemented).
+**Status:** active development, no stable release yet. Implemented: email, DNS, transport and routing checks, PT/EN Markdown
+reports, the supplier report, `watch` monitoring with ntfy alerts, the source check and the always-on `serve` mode.
+
+**Known limitations** (as of 2026-11-30):
+
+- **Not reviewed by a lawyer.** The legal framing, the plain-language explanations and the link between a check and a
+  provision are the project's reading. A second review of the official texts, article by article, has covered only part
+  of the documents the report relies on.
+- **Report texts are still being reviewed** for clarity.
+- **A replaced RFC is still cited.** RFC 9846 obsoleted RFC 8446 (TLS 1.3). The table below and one TLS detail line still
+  name RFC 8446; the new text has not been reviewed against the checks yet.
+- **The always-on mode is new.** It has run for a few days on one machine, and the monthly source check has not yet gone
+  through a full monthly cycle. Some official documents cannot be downloaded by a program and are listed to be checked
+  by hand.
 
 | Check | Findings | Tier |
 |---|---|---|
@@ -41,41 +55,56 @@ per area** (email, DNS, transport, routing) and **no global note**, then, for ev
 matters, how to fix it, commands to verify it by hand, the **standards behind it with verbatim quotes** and, for
 findings about cryptography, the legal provision the evidence relates to.
 
+Each item to fix keeps to the problem, the fix and how to verify it, followed by one line with the identifiers of what it
+cites. **Annex A**, at the end, holds each technical source, guidance and legal provision **once**, with its quote, our
+plain explanation and the items that cite it, in three parts (technical sources, non-binding guidance, legal framing).
+The supplier report already kept its framing at the end.
+
 - The note starts at 100 and loses points per failed or doubtful check (fail: critical 40, high 25, medium 12,
   low 5; warn: critical 20, high 12, medium 6, low 2; a finding without severity counts as medium). An area where no
   check reached a verdict shows `n/d`, not a number. It is a hygiene indicator, **not a compliance percentage**.
 - Citations are exact phrases. `make check-sources` fetches the RFC texts and fails if a quote or a section number
   is not there. Legal quotes (quotations of Portuguese law stay in Portuguese in the English report; Decreto-Lei 125/2025 art. 27.º n.º 1 al. g); NIS2 art. 21.º n.º 2 al. h); Regulamento de
-  Execução (UE) 2024/2690 ponto 9.2 al. a)) were checked by hand against the official texts. The report says that these
+  Execução (UE) 2024/2690 ponto 9.2 al. a) e ponto 6.7.2 als. k) e l)) were checked by hand against the official texts. The report says that these
   articles frame the evidence and do not mean that an entity complies or fails to comply.
 - Legal framing is attached only where an official provision names the subject, read in the official text:
   cryptography (Decreto-Lei 125/2025 art. 27.º n.º 1 al. g); NIS2 art. 21.º n.º 2 al. h); Regulamento de Execução
   (UE) 2024/2690 ponto 9.2 a)), email standards (2024/2690 ponto 6.7.2 k)), DNS and routing security (6.7.2 l)),
   plus the non-binding ENISA guidance that lists SPF, DKIM, DMARC, STARTTLS, DANE, DNSSEC and BGP. Regulation
   2024/2690 applies directly only to the "entidades pertinentes" of its article 1 (DNS, TLD, cloud, CDN, managed
-  services, trust services...); the report says so. CAA, geolocation, CSP and the mail profile have no provision that
-  names them, and get none. The Decreto-Lei has no provision on email standards or DNS. The CNCS Regulation 756/2026
-  does not name DNS, DNSSEC or RPKI, and its annex III (private essential and important entities) names no email authentication or HSTS either, but that annex III (mandatory minimum measures,
-  art. 30) has control PR.SD-2 on protecting data in transit (Basic level: cryptographic mechanisms, with "technical
-  evidence" as the verification criterion; High level: all external interfaces), so TLS, certificate, HSTS, STARTTLS,
-  MTA-STS and DANE findings cite it; PR.SP-1 (disable unnecessary protocols) is cited, as an interpretation, by the
-  legacy-TLS finding. Annex IV (public relevant entities only, groups B and A) has control T.PEW, which does name email
-  authentication, secure protocols and certificates, and, for group A, the security headers of web pages: the SPF, DKIM,
+  services, trust services...); the report says so. CAA, geolocation and the mail profile have no provision that
+  names them, and get none. CSP is named by no provision either; for public relevant entities in group A it is linked to
+  T.PEW, whose criterion names security headers (our reading). We found no provision in the Decree-Law that sets email standards or technical DNS security requirements (it does mention DNS elsewhere, for example in its definitions, in its scope and in domain name registration data: arts. 6(1)(b), 36 and 37 of the annexed regime). No control in annexes III or IV of CNCS Regulation 756/2026 names DNS, DNSSEC or RPKI (art. 8(2) does
+  mention DNS service providers), and its annex III (essential and important entities) names no email authentication or HSTS either, but that annex III (mandatory minimum measures,
+  art. 30) has control PR.SD-2 on protecting data in transit (Basic level: the measure asks for cryptographic mechanisms
+  for access to data considered critical or sensitive, and the verification criterion is technical evidence of them for
+  data in transit; High level: all outward data flows and interfaces, according to the data classification), so TLS,
+  certificate, HSTS, STARTTLS, MTA-STS and DANE findings cite it; PR.SP-1 at the High level (on critical
+  systems, disable unnecessary protocols) is cited by the legacy-TLS finding. No provision names the tool's checks, so the legal framing, and every finding that points to it, says
+  that connecting a check to a provision is the project's reading. Annex IV (public relevant entities only, groups B and A) has control T.PEW. Its measure asks for best practices in email and web page security; its verification
+  criterion names email authentication, secure protocols and digital certificates on web pages and, for group A, email
+  validation and the security headers. The criterion says nothing about encrypting mail in transit, so the STARTTLS,
+  MTA-STS and DANE findings cite the measure instead, as an interpretation (it names none of the three). The criterion reads: the SPF, DKIM,
   DMARC, TLS, certificate and (group A) HSTS/CSP findings cite it with the page and say it is for public entities only.
   For annex III the level that applies to an entity comes from its risk matrix, which an external scan cannot know,
   and every reference says so. The report prints the date the legal sources were last checked and warns after 180 days.
 - Everything that came from the network (TXT records, headers) is untrusted: it is cleaned, truncated and placed
   in a code span or block that it cannot close, so a hostile domain cannot inject headings, links or HTML.
 
+Each cited standard or legal provision is followed by a plain-language explanation (for law and guidance, also what a scan does and does not show), explained once per report, and the report ends with a glossary of the terms it used. These lines are the project's own wording, not an official translation or legal advice: the quotation and the official source prevail. The detail line of each result is written in the report language too. What the scan observed (DNS records, headers, certificate fields and the short notes next to them) is shown as raw evidence in English, as are errors coming from libraries or the operating system, and the `detail` field of the JSON output. Each detail is one entry in `internal/catalog/message`, with both languages side by side; tests fail when a language is missing, when the two texts do not use the same values, or when a check writes a detail as free text.
+
 ### Entity profile (`--entity`, `--reg2690`)
 
-Some legal references only apply to certain entities: annex IV (control T.PEW) of CNCS Regulation 756/2026 is for **public relevant entities**, annex III (for example PR.SD-2) for **essential and important entities**, and Implementing Regulation (EU) 2024/2690 only for the entities its article 1 lists. By default the report prints every reference, each with its own caveat. `--entity eei|public` and `--reg2690 yes|no` filter them. The profile is a **declaration**: the tool cannot know it (it depends on the registration with the CNCS and on the risk matrix) and does not check it. The report states the profile used in its notes, and the JSON output echoes it (`profile`) only when given. The findings and scores never change with the profile.
+If you do not know the category, or the entity may fit neither value, leave `--entity` out: every reference is then
+shown, which does not mean that any of them applies.
+
+Some legal references only apply to certain entities: annex IV (control T.PEW) of CNCS Regulation 756/2026 is for **public relevant entities**; art. 21 of the NIS2 Directive, art. 27 of the regime annexed to Decree-Law 125/2025 and annex III (for example PR.SD-2) are for **essential and important entities** (public relevant entities are, by art. 7(1), neither, and follow arts. 26(7) and 33, which name no cryptography, so nothing replaces art. 27 or the Directive article for them; arts. 55(1) and 56(1) of the regime, which art. 10(2) of the Decree-Law does not list as delayed, name public relevant entities themselves, and art. 33(3), delayed with the rest of art. 33, also subjects them to arts. 55 and 56; art. 55(2)(e), which mentions arts. 27 onwards, is worded for important entities only, and art. 30(1) of the Regulation names the three categories together, so this is our reading); and Implementing Regulation (EU) 2024/2690 only for the entities its article 1 lists. By default the report prints every reference, each with its own caveat. Unless `--reg2690 yes` is declared, every provision of Implementing Regulation (EU) 2024/2690 in the annex also says, under the reference, that the law only binds certain types of entity and that the reader has to confirm whether theirs is one. `--entity eei|public` and `--reg2690 yes|no` filter them. The profile is a **declaration**: the tool cannot know it and does not check it: whether an entity is covered, and in which category, depends on arts. 3, 4, 6 and 7 of the annexed regime, and the qualification is assigned through the procedure of art. 8; the risk matrix is used for the compliance level of essential and important entities, which an external scan cannot know either. The report states the profile used in its notes, and the JSON output echoes it (`profile`) only when given. The findings and scores never change with the profile. The report notes also say that art. 10(2) of the Decree-Law delays the effect of some provisions, among them art. 27(1)-(2) and art. 33, without stating a date. Next to the "mandatory minimum measures" of Regulation 756/2026 they add that its art. 35(1) is without prejudice to that delay, and the supplier report also names art. 28 (supply chain) among the delayed provisions.
 
 ### Supplier report (`suppliers`)
 
 `nis2-pulse suppliers suppliers.txt` scans every domain of a list (one per line, `domain` or `domain;name`, `#` for comments, at most 50) and prints **one comparative report**: a table with the note of each area per supplier, the suppliers that need attention first, the findings to fix per supplier, and the suppliers that could not be scanned. `--format json`, `--lang en`, `--no-routing` and `--concurrency 1..8` (default 3) are available.
 
-It is **passive only** (DNS and RIPEstat): there is no `--active`, because the checks that connect to a server need the owner's permission. So the Transport area is always "n/a". There is **no global score**, and the report says what it cannot know (which service the supplier provides, other domains it uses, the contract). It is an input to the supplier assessment that CNCS Regulation 756/2026 asks for (annex III, GR.CA-7, High level), not the assessment.
+It is **passive only** (DNS and RIPEstat): there is no `--active`, because the checks that connect to a server need the owner's permission. So the Transport area is always "n/a". There is **no global score**, and the report says what it cannot know (which service the supplier provides, other domains it uses, the contract). It can at most be one input to the supplier assessment that CNCS Regulation 756/2026 asks of essential and important entities (annex III, GR.CA-7, one measure per level: Basic, Substantial and High); it is not the assessment. For public relevant entities the report cites O.PSF (annex IV): in group B it asks for a list of suppliers with access to information systems and incident contacts; group A must also have a supplier security policy that sets how supply chain risk is assessed and the acceptance criteria.
 
 ### Monitoring (`watch`) and ntfy alerts
 
@@ -88,15 +117,26 @@ nis2-pulse watch --ntfy-url-file ~/.config/nis2-pulse/ntfy-url example.pt       
 nis2-pulse watch --interval 24h example.pt                                               # loop, stops cleanly on SIGINT/SIGTERM
 ```
 
+An alert means that something observable from outside got worse. It does not say that there was an incident, significant
+or not. For the entities covered by Implementing Regulation (EU) 2024/2690, arts. 3 to 14 set the criteria (among them
+financial loss, duration, affected users and unauthorised access), which these scans do not establish, and planned work
+can explain a change (art. 3(2) excludes scheduled interruptions and the expected consequences of scheduled
+maintenance). A change may still be worth looking into as a suspicious event. This is our reading.
+
 `contrib/systemd/` has a user timer (`nis2-pulse-watch@example.pt.timer`, daily, no root); the unit files were checked
 with `systemd-analyze verify` but not run under systemd.
 
 - **What is news.** Only a change for the worse compared with the last scan (a finding whose penalty in the area note
-  grew, or a new failing finding). An unchanged failure is not repeated; a fix is not notified unless `--notify-resolved`.
+  grew, or a new failing finding). An unchanged failure is not repeated (see reminders below); a fix is not notified unless `--notify-resolved`.
   The first scan, and the first one after switching between passive and `--active`, is a silent baseline. Checks that
   only exist because the tool was upgraded join the baseline instead of alerting. A check that stops producing a verdict
   is reported only after 3 scans in a row, once. Three scans in a row that cannot run (resolver down, domain gone) give
   one alert; the old state is kept.
+- **Reminders (off by default).** With `--remind-days N` (1 to 365) the failures still open are sent again every N days,
+  under "still open". Only failures, not warnings, and also a failure that can no longer be seen. Nothing open means no
+  message. The clock starts at the baseline, or at the first run with the option, and counts calendar days (UTC), so a
+  timer that runs a few minutes early does not lose a day. A reminder due together with a change travels in the same
+  notification.
 - **Delivery before memory.** The state is saved only after the notification was delivered; if ntfy is down, the same
   change is notified at the next run.
 - **The topic URL is a secret.** It comes from `NIS2_PULSE_NTFY_URL` or `--ntfy-url-file` (a URL as an argument is
@@ -109,6 +149,31 @@ with `systemd-analyze verify` but not run under systemd.
 - **State.** One JSON file per domain in `$XDG_STATE_HOME/nis2-pulse` (default `~/.local/state/nis2-pulse`), mode 0600 in a
   0700 directory, written atomically. A damaged, foreign or newer file stops the command (exit 1) and is never overwritten.
 - **Politeness.** `--interval` is at least 1h, and at least 6h with `--active` (which connects directly to the target's servers; recommended only with owner consent).
+
+### Always-on instance (`serve`) and the source check
+
+`nis2-pulse sources check` tells you whether the documents the report relies on have changed since they were verified.
+It downloads each one again and compares it with the reference built into the program (web pages by their visible text),
+asks the RFC Editor whether an RFC was obsoleted or updated since then, and looks for the quoted phrases in an RFC text
+that changed. A download that fails, or that returns something else than the document, is "not checked", never
+"unchanged". What a program cannot fetch (pages that need a browser) is listed to be looked at by hand. It **only
+notifies**: the reference hashes, the quotes and the "sources checked on" date change in a commit, after somebody has
+read what changed (`tools/gensources` rebuilds the list from a verified document library, which is **not part of this
+repository**). It says that a file changed, not what changed in it.
+
+`nis2-pulse serve --config instance.json` runs, in one process, the `watch` of several domains (each with its own
+period and options) and the source check every `sources_every_days`. Jobs run one at a time, a failing domain does not
+stop the others, and the schedule is kept in `<state_dir>/serve/schedule.json`, so a restart neither repeats nor skips a
+job. Without an ntfy URL it only logs what it would send, **and the memory of the monitor still advances**: a change seen
+during such a trial run is not sent again later. If the process or the machine stops, or the machine is suspended,
+nothing warns you: the sign is the missing monthly summary.
+
+`contrib/docker/` has a `Dockerfile` (static binary on an empty image), an example compose file (no published ports,
+non-root user, read-only file system) and an example configuration. The example uses Docker's `json-file` log driver,
+whose logs are **deleted when the container is recreated**, for example by an update; with an ntfy URL configured,
+`serve` prints nothing at start-up, so the new log stays empty until a job runs. On a host with systemd, `logging:
+{ driver: journald, options: { tag: nis2-pulse } }` keeps the lines in the system journal, within the journal's own
+retention limits; read them with `journalctl CONTAINER_TAG=nis2-pulse`.
 
 ### Routing check and RIPEstat
 
@@ -178,7 +243,7 @@ nis2-pulse scan example.com --dkim-selector selector1,selector2
 
 # the mail setup of subdomains cannot be listed from DNS, so name them (relative or full, at most 20; nothing is guessed)
 nis2-pulse scan example.com --subdomain blog,mail.blog
-nis2-pulse scan example.com --active                 # also TLS, certificate, headers, MTA-STS, STARTTLS (connects directly to target; own domains only)
+nis2-pulse scan example.com --active                 # also TLS, certificate, headers, MTA-STS, STARTTLS (connects directly to target: own domains, or with the owner's consent)
 nis2-pulse scan example.com --active --ehlo-name scanner.example.org
 nis2-pulse scan example.com --no-routing            # do not query RIPEstat
 nis2-pulse scan example.com --format md              # human report in Portuguese (JSON is the default)
@@ -198,9 +263,19 @@ after a root KSK rollover a new release is needed (until then the result is `unk
 | Passive | Public data only: DNS and public registries such as RIPEstat (`--no-routing` skips it) | default |
 | Active | Direct connections to the target's own servers (TLS, HTTP, SMTP) | `--active` |
 
-Never: port scanning, vulnerability probing or exploitation. Passive mode touches only public DNS
+Never: port scanning or any attempt to exploit a flaw. Passive mode touches only public DNS
 and registries; `--active` connects directly to the target's servers and is recommended only for
 domains you own or when the owner consents.
+
+**Legal note (our reading, not legal advice, not reviewed by a lawyer).** Active checks are meant for your own domains
+or for use with the owner's consent. Art. 8-A of the Portuguese Cybercrime Law (added by art. 7 of Decree-Law 125/2025)
+makes some acts not punishable, and only for the crimes of illegitimate access and illegitimate interception: with the
+consent of the owner or administrator of the system (the text keeps a duty to notify the vulnerabilities found), or
+without it only if all of its conditions are met, among them immediate notice to the owner and to the national
+cybersecurity authority. It is not a general permission to test, and it says nothing about other countries' laws. The
+text we read does not say whether the ordinary connections this tool makes fall under those crimes at all. The power to
+run non-intrusive analyses on its own initiative, in art. 22(3)(i) of the annexed regime, belongs to CERT.PT, not to
+users of this tool.
 
 ## Build
 

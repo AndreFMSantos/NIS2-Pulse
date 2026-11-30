@@ -10,7 +10,8 @@ type Scope string
 
 // Scopes of the sources of Entry.Legal.
 const (
-	// ScopeEEI: Regulation (CNCS) 756/2026 annex III, the minimum measures of essential and important entities.
+	// ScopeEEI: provisions addressed to essential and important entities: art. 21 of Directive (EU) 2022/2555,
+	// art. 27 of the regime annexed to Decree-Law 125/2025 and annex III of Regulation (CNCS) 756/2026.
 	ScopeEEI Scope = "eei"
 	// ScopePublic: Regulation (CNCS) 756/2026 annex IV, the controls of public relevant entities. It is not
 	// for the essential and important entities of annex III.
@@ -21,8 +22,8 @@ const (
 )
 
 // Profile is what the user says about the entity, to choose which legal references to print. The tool cannot
-// know it (scope depends on registration with the CNCS and on the risk matrix): it is a declaration, never a
-// finding. The zero Profile prints every reference.
+// know it (coverage and category depend on arts. 3, 4, 6 and 7 of the regime and on the qualification
+// procedure of art. 8): it is a declaration, never a finding. The zero Profile prints every reference.
 type Profile struct {
 	// Entity is "eei" (essential or important entity, annex III) or "public" (public relevant entity, annex IV).
 	Entity string `json:"entity,omitempty"`

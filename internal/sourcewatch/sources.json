@@ -1,0 +1,561 @@
+{
+  "sources": [
+    {
+      "name": "dl-125-2025-rjc-pgdl.html",
+      "url": "https://www.pgdlisboa.pt/leis/lei_mostra_articulado.php?artigo_id=\u0026nid=3985\u0026tabela=leis\u0026pagina=1\u0026ficha=1\u0026so_miolo=S\u0026nversao=",
+      "mode": "text",
+      "sha256": "1ac83bc8e46ee52c1055a02856927ab2a82d01700dc06fc09695b475e2f5c22a"
+    },
+    {
+      "name": "regulamento-cncs-756-2026.pdf",
+      "url": "https://files.diariodarepublica.pt/2s/2026/06/118000000/0003200120.pdf",
+      "mode": "bytes",
+      "sha256": "d842b56d73b59aa0d47023c80fa1b1f3fdee1912b211f17a350655fe758f50b3"
+    },
+    {
+      "name": "cncs-relatorio-consulta-publica.pdf",
+      "url": "https://www.cncs.gov.pt/docs/relatorio-consulta-publica.pdf",
+      "mode": "manual",
+      "why": "the CNCS site resets the connection of a program"
+    },
+    {
+      "name": "lei-109-2009-cibercrime-pgdl.html",
+      "url": "https://www.pgdlisboa.pt/leis/lei_mostra_articulado.php?nid=1137\u0026tabela=leis",
+      "mode": "text",
+      "sha256": "33f9e957eca4a0c671e4e87be5b67851ac78c9cf236049701b329d3127de63e8"
+    },
+    {
+      "name": "nis2-diretiva-2022-2555-pt.pdf",
+      "url": "https://eur-lex.europa.eu/legal-content/PT/TXT/PDF/?uri=CELEX:32022L2555",
+      "mode": "bytes",
+      "sha256": "ee8f103bd9c2ed9ffbe9020ac10e110761e073184da2d6a19cb9e9e60f0a296b"
+    },
+    {
+      "name": "nis2-regulamento-execucao-2024-2690-pt.pdf",
+      "url": "https://eur-lex.europa.eu/legal-content/PT/TXT/PDF/?uri=CELEX:32024R2690",
+      "mode": "bytes",
+      "sha256": "aee45e6a324776fd201a30a2d986d13c2cedb4dfcc20cd53ec960a377317f2a9"
+    },
+    {
+      "name": "enisa-nis2-technical-implementation-guidance-v1.0.pdf",
+      "url": "https://www.enisa.europa.eu/sites/default/files/2025-06/ENISA_Technical_implementation_guidance_on_cybersecurity_risk_management_measures_version_1.0.pdf",
+      "mode": "bytes",
+      "sha256": "f03186edb047ece269ab9deeb3f0ec6172582ccc577617f0eb79e9bf96a7021b"
+    },
+    {
+      "name": "enisa-nis2-mapping-table-v1.2.xlsx",
+      "url": "https://www.enisa.europa.eu/sites/default/files/2025-09/ENISA_Technical_Implementation_Guidance_Mapping_table_version_1.2.xlsx",
+      "mode": "bytes",
+      "sha256": "b34ce42c46bd643dd3e5bc4aa03c2704fa006fc798946e36753914521d2be59b"
+    },
+    {
+      "name": "nist-sp-800-52r2-tls-guidelines.pdf",
+      "url": "https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-52r2.pdf",
+      "mode": "bytes",
+      "sha256": "f9a4dbb9cc6ac6778bb9f4e6be9272c2f14d113f3ad241a295684ac6bd71f257"
+    },
+    {
+      "name": "bsi-tr-02102-2-tls-v11.pdf",
+      "url": "https://www.bsi.bund.de/SharedDocs/Downloads/EN/BSI/Publications/TechGuidelines/TG02102/BSI-TR-02102-2.pdf?__blob=publicationFile\u0026v=11",
+      "mode": "bytes",
+      "sha256": "a7f55c3403d45719287415d2698bf51e629aafe841e2e9867e8afe8749d238e5"
+    },
+    {
+      "name": "mozilla-server-side-tls-guidelines.json",
+      "url": "https://ssl-config.mozilla.org/guidelines/latest.json",
+      "mode": "bytes",
+      "sha256": "6877732cd3e8e1cea395b4be160dd1d17e5571d3cab54932d285f943b63de124"
+    },
+    {
+      "name": "cabforum-baseline-requirements.html",
+      "url": "https://cabforum.org/working-groups/server/baseline-requirements/requirements/",
+      "mode": "text",
+      "sha256": "47bdf1ff8f292ff3cedfd3045f9c7e6ef55d094644f1d51f7300ba698c41bdba"
+    },
+    {
+      "name": "iana-tls-cipher-suites.csv",
+      "url": "https://www.iana.org/assignments/tls-parameters/tls-parameters-4.csv",
+      "mode": "bytes",
+      "sha256": "949ed87e901bb77314a96ad5a7b78c0b4b38ec56d16425efa2057a2efbd1570f"
+    },
+    {
+      "name": "iana-dnssec-root-anchors.xml",
+      "url": "https://data.iana.org/root-anchors/root-anchors.xml",
+      "mode": "bytes",
+      "sha256": "3ccaab38830025ee0a0f6c1f25769427544f81ea2865aa860468f3ef5278b908"
+    },
+    {
+      "name": "rfc8446.txt",
+      "url": "https://www.rfc-editor.org/rfc/rfc8446.txt",
+      "mode": "bytes",
+      "sha256": "47871bc8820a2c3b6ea89f061055577058862cf543686b82d10131239702b3bd",
+      "rfc": 8446
+    },
+    {
+      "name": "rfc5246.txt",
+      "url": "https://www.rfc-editor.org/rfc/rfc5246.txt",
+      "mode": "bytes",
+      "sha256": "2ebe1b8e651696aeacc8ab3848bedb465505737901ea3b691acf40c392958feb",
+      "rfc": 5246
+    },
+    {
+      "name": "rfc8996.txt",
+      "url": "https://www.rfc-editor.org/rfc/rfc8996.txt",
+      "mode": "bytes",
+      "sha256": "a8250792df7fc533328f2021dbdcce847bbdfbc703de89a93e18ce165d4b8d14",
+      "rfc": 8996
+    },
+    {
+      "name": "rfc7568.txt",
+      "url": "https://www.rfc-editor.org/rfc/rfc7568.txt",
+      "mode": "bytes",
+      "sha256": "84e8adcafd4cde891e258342f9d5c3381f746d0ff40b196a8b83bb0b6a43c7d1",
+      "rfc": 7568
+    },
+    {
+      "name": "rfc9325.txt",
+      "url": "https://www.rfc-editor.org/rfc/rfc9325.txt",
+      "mode": "bytes",
+      "sha256": "e3475381d056bde1eed65252954cce68250168454387f6799b38660806f215bc",
+      "rfc": 9325
+    },
+    {
+      "name": "rfc10015.txt",
+      "url": "https://www.rfc-editor.org/rfc/rfc10015.txt",
+      "mode": "bytes",
+      "sha256": "1cc53f068b7c02e7c49c77816d16d6453b6f094762fb16e361d358da96ac1086",
+      "rfc": 10015
+    },
+    {
+      "name": "rfc7465.txt",
+      "url": "https://www.rfc-editor.org/rfc/rfc7465.txt",
+      "mode": "bytes",
+      "sha256": "0c619db38176f199f739dc696a2d3faabbe658ee82d59621c6d040d0b7cce2dd",
+      "rfc": 7465
+    },
+    {
+      "name": "rfc7457.txt",
+      "url": "https://www.rfc-editor.org/rfc/rfc7457.txt",
+      "mode": "bytes",
+      "sha256": "f90360738aaa90dc2071e82bc089ffd1169995e7104ae252cd596444da49685f",
+      "rfc": 7457
+    },
+    {
+      "name": "rfc5280.txt",
+      "url": "https://www.rfc-editor.org/rfc/rfc5280.txt",
+      "mode": "bytes",
+      "sha256": "a2f2628c0a83b873fc4786abd921f9b2c02395954b655d190bf16b831633345d",
+      "rfc": 5280
+    },
+    {
+      "name": "rfc9525.txt",
+      "url": "https://www.rfc-editor.org/rfc/rfc9525.txt",
+      "mode": "bytes",
+      "sha256": "ed8116c2435376dffe37ec2ca688c3a8515e36820852b29e0b6cdfbe92abd2c5",
+      "rfc": 9525
+    },
+    {
+      "name": "rfc6797.txt",
+      "url": "https://www.rfc-editor.org/rfc/rfc6797.txt",
+      "mode": "bytes",
+      "sha256": "7cefa03f77547532580b7f877b4e6388bb66c20631b624667a0065c14ae3d364",
+      "rfc": 6797
+    },
+    {
+      "name": "rfc6066.txt",
+      "url": "https://www.rfc-editor.org/rfc/rfc6066.txt",
+      "mode": "bytes",
+      "sha256": "6a33cceaa5e1b6518923d9d04ffaa738bad0417806b3c94a995484e140f5cbc0",
+      "rfc": 6066
+    },
+    {
+      "name": "rfc6698.txt",
+      "url": "https://www.rfc-editor.org/rfc/rfc6698.txt",
+      "mode": "bytes",
+      "sha256": "daecd0cdee8d8b8896c8f463c95237d32d42bbe1ecfc1c65a232cb1300d3f668",
+      "rfc": 6698
+    },
+    {
+      "name": "rfc7672.txt",
+      "url": "https://www.rfc-editor.org/rfc/rfc7672.txt",
+      "mode": "bytes",
+      "sha256": "f42a3a4e0eada0c82195659c8e8b691d9e82bd51399009ed7ce1c173d8163ce7",
+      "rfc": 7672
+    },
+    {
+      "name": "rfc3207.txt",
+      "url": "https://www.rfc-editor.org/rfc/rfc3207.txt",
+      "mode": "bytes",
+      "sha256": "b004a203791a1ca664d39a49d73369f88f5f3870486a6639e3f833df2118e4ac",
+      "rfc": 3207
+    },
+    {
+      "name": "rfc8314.txt",
+      "url": "https://www.rfc-editor.org/rfc/rfc8314.txt",
+      "mode": "bytes",
+      "sha256": "d626efa01a2176206b81742b77ca8f0d61e4a669f9ae7798e7ae556afc65aae6",
+      "rfc": 8314
+    },
+    {
+      "name": "rfc5321.txt",
+      "url": "https://www.rfc-editor.org/rfc/rfc5321.txt",
+      "mode": "bytes",
+      "sha256": "7d560eddff1b213c17d4e1e5f95005728b2f05bc2b3947f0fcc91717c6707634",
+      "rfc": 5321
+    },
+    {
+      "name": "rfc7208.txt",
+      "url": "https://www.rfc-editor.org/rfc/rfc7208.txt",
+      "mode": "bytes",
+      "sha256": "3cca3f2551f50d24a7b6423a7451d285df077863dab4bb261080ee87844f2d5b",
+      "rfc": 7208
+    },
+    {
+      "name": "rfc6376.txt",
+      "url": "https://www.rfc-editor.org/rfc/rfc6376.txt",
+      "mode": "bytes",
+      "sha256": "00ae1e26aa19e0b8a6087435a524d23e824e2c31ebd62544dd714923bf8553f0",
+      "rfc": 6376
+    },
+    {
+      "name": "rfc8461.txt",
+      "url": "https://www.rfc-editor.org/rfc/rfc8461.txt",
+      "mode": "bytes",
+      "sha256": "31296488efa6ce89fb3a8a26a17ffe3b75f9379acc709aa5f82af6c9ae71283e",
+      "rfc": 8461
+    },
+    {
+      "name": "rfc8460.txt",
+      "url": "https://www.rfc-editor.org/rfc/rfc8460.txt",
+      "mode": "bytes",
+      "sha256": "ee9bd333ca729ebeff46432d26e52e11d87f57d035028f0cf349fa1559fbaae3",
+      "rfc": 8460
+    },
+    {
+      "name": "rfc7505.txt",
+      "url": "https://www.rfc-editor.org/rfc/rfc7505.txt",
+      "mode": "bytes",
+      "sha256": "c746618ea6f26fab7828075696be275d42f4aa134a3e9853cbc6f7ed4d859eb9",
+      "rfc": 7505
+    },
+    {
+      "name": "rfc4033.txt",
+      "url": "https://www.rfc-editor.org/rfc/rfc4033.txt",
+      "mode": "bytes",
+      "sha256": "b6803149a879dff56cbaffcb8c5a1795d2a2d2facdc3400ebd9937e38724e4cd",
+      "rfc": 4033
+    },
+    {
+      "name": "rfc4034.txt",
+      "url": "https://www.rfc-editor.org/rfc/rfc4034.txt",
+      "mode": "bytes",
+      "sha256": "6c32963b76808ec4e5f1282b5e13c5216df4670d21e1590bf29af4066f49b355",
+      "rfc": 4034
+    },
+    {
+      "name": "rfc4035.txt",
+      "url": "https://www.rfc-editor.org/rfc/rfc4035.txt",
+      "mode": "bytes",
+      "sha256": "8978b120636c69b2080b12768266ec48cd4c0879583310863a62f7c409908084",
+      "rfc": 4035
+    },
+    {
+      "name": "rfc5155.txt",
+      "url": "https://www.rfc-editor.org/rfc/rfc5155.txt",
+      "mode": "bytes",
+      "sha256": "c3083458ed7ef69360397a7a6ec44374b245e4e5a03725c834c54908cb7f77ff",
+      "rfc": 5155
+    },
+    {
+      "name": "rfc8659.txt",
+      "url": "https://www.rfc-editor.org/rfc/rfc8659.txt",
+      "mode": "bytes",
+      "sha256": "5f0e193e3bfad5273fe8dd1086d060bdec951505d61bfd0111ae832c1f3e293d",
+      "rfc": 8659
+    },
+    {
+      "name": "dl-125-2025-diario-republica.pdf",
+      "url": "https://diariodarepublica.pt/dr/detalhe/decreto-lei/125-2025-962603401",
+      "mode": "manual",
+      "why": "no stable download address"
+    },
+    {
+      "name": "rfc9989.txt",
+      "url": "https://www.rfc-editor.org/rfc/rfc9989.txt",
+      "mode": "bytes",
+      "sha256": "cdd78e2918a210ca0f1bcd167dfd9e5555a9331506bcea988432793b71fd0c1e",
+      "rfc": 9989
+    },
+    {
+      "name": "rfc9904.txt",
+      "url": "https://www.rfc-editor.org/rfc/rfc9904.txt",
+      "mode": "bytes",
+      "sha256": "a08ff56dff85f73f1c8f23a16995570ece5aa37fc2ff06e4dd7ec00020760781",
+      "rfc": 9904
+    },
+    {
+      "name": "rfc9905.txt",
+      "url": "https://www.rfc-editor.org/rfc/rfc9905.txt",
+      "mode": "bytes",
+      "sha256": "cdd32cd9123cc316a71d15c09c9f09b162eb9bfa9d1d18b1f6be45a765f78fb3",
+      "rfc": 9905
+    },
+    {
+      "name": "dr-modificacoes-dl-125-2025",
+      "url": "https://diariodarepublica.pt/dr/detalhe/decreto-lei/125-2025-962603401",
+      "mode": "manual",
+      "why": "amendments to the Decree-Law; the page needs JavaScript"
+    },
+    {
+      "name": "dr-modificacoes-regulamento-756-2026",
+      "url": "https://diariodarepublica.pt/dr/detalhe/regulamento/756-2026-1134399056",
+      "mode": "manual",
+      "why": "rectifications and amendments; the page needs JavaScript"
+    },
+    {
+      "name": "cncs-instrucoes-tecnicas",
+      "url": "https://www.cncs.gov.pt/pt/regime-juridico/",
+      "mode": "manual",
+      "why": "new technical instructions; the site needs a browser"
+    },
+    {
+      "name": "eurlex-nis2-alteracoes",
+      "url": "https://eur-lex.europa.eu/eli/dir/2022/2555/oj/por",
+      "mode": "manual",
+      "why": "amending or implementing acts of the Directive"
+    },
+    {
+      "name": "eurlex-2024-2690-alteracoes",
+      "url": "https://eur-lex.europa.eu/eli/reg_impl/2024/2690/oj/por",
+      "mode": "manual",
+      "why": "rectifications and amending acts"
+    },
+    {
+      "name": "enisa-publicacoes",
+      "url": "https://www.enisa.europa.eu/publications",
+      "mode": "manual",
+      "why": "new versions of the ENISA guidance"
+    }
+  ],
+  "rfcs": [
+    {
+      "number": 2181,
+      "updated_by": [
+        "RFC2535",
+        "RFC4033",
+        "RFC4034",
+        "RFC4035",
+        "RFC4343",
+        "RFC5452",
+        "RFC8767"
+      ]
+    },
+    {
+      "number": 3207,
+      "updated_by": [
+        "RFC7817"
+      ]
+    },
+    {
+      "number": 4033,
+      "updated_by": [
+        "RFC6014",
+        "RFC6840"
+      ]
+    },
+    {
+      "number": 4034,
+      "updated_by": [
+        "RFC4470",
+        "RFC6014",
+        "RFC6840",
+        "RFC6944",
+        "RFC9077",
+        "RFC9824",
+        "RFC9905"
+      ]
+    },
+    {
+      "number": 4035,
+      "updated_by": [
+        "RFC4470",
+        "RFC6014",
+        "RFC6840",
+        "RFC8198",
+        "RFC9077",
+        "RFC9520",
+        "RFC9824"
+      ]
+    },
+    {
+      "number": 5155,
+      "updated_by": [
+        "RFC6840",
+        "RFC6944",
+        "RFC9077",
+        "RFC9157",
+        "RFC9276",
+        "RFC9905"
+      ]
+    },
+    {
+      "number": 5246,
+      "obsoleted_by": [
+        "RFC8446",
+        "RFC9846"
+      ],
+      "updated_by": [
+        "RFC5746",
+        "RFC5878",
+        "RFC6176",
+        "RFC7465",
+        "RFC7507",
+        "RFC7568",
+        "RFC7627",
+        "RFC7685",
+        "RFC7905",
+        "RFC7919",
+        "RFC8447",
+        "RFC9155",
+        "RFC10015"
+      ]
+    },
+    {
+      "number": 5280,
+      "updated_by": [
+        "RFC6818",
+        "RFC8398",
+        "RFC8399",
+        "RFC9549",
+        "RFC9598",
+        "RFC9608",
+        "RFC9618",
+        "RFC9925",
+        "RFC10007"
+      ]
+    },
+    {
+      "number": 5321,
+      "updated_by": [
+        "RFC7504"
+      ]
+    },
+    {
+      "number": 6066,
+      "updated_by": [
+        "RFC8446",
+        "RFC8449",
+        "RFC9325",
+        "RFC9846"
+      ]
+    },
+    {
+      "number": 6376,
+      "updated_by": [
+        "RFC8301",
+        "RFC8463",
+        "RFC8553",
+        "RFC8616"
+      ]
+    },
+    {
+      "number": 6698,
+      "updated_by": [
+        "RFC7218",
+        "RFC7671",
+        "RFC8749"
+      ]
+    },
+    {
+      "number": 6797
+    },
+    {
+      "number": 6811,
+      "updated_by": [
+        "RFC8481",
+        "RFC8893"
+      ]
+    },
+    {
+      "number": 7208,
+      "updated_by": [
+        "RFC7372",
+        "RFC8553",
+        "RFC8616"
+      ]
+    },
+    {
+      "number": 7457
+    },
+    {
+      "number": 7465,
+      "updated_by": [
+        "RFC8996"
+      ]
+    },
+    {
+      "number": 7505
+    },
+    {
+      "number": 7568,
+      "updated_by": [
+        "RFC8996"
+      ]
+    },
+    {
+      "number": 7672
+    },
+    {
+      "number": 8301
+    },
+    {
+      "number": 8314,
+      "updated_by": [
+        "RFC8997"
+      ]
+    },
+    {
+      "number": 8446,
+      "obsoleted_by": [
+        "RFC9846"
+      ]
+    },
+    {
+      "number": 8460
+    },
+    {
+      "number": 8461
+    },
+    {
+      "number": 8463
+    },
+    {
+      "number": 8659
+    },
+    {
+      "number": 8996
+    },
+    {
+      "number": 9325,
+      "updated_by": [
+        "RFC9852",
+        "RFC10015"
+      ]
+    },
+    {
+      "number": 9525
+    },
+    {
+      "number": 9904
+    },
+    {
+      "number": 9905
+    },
+    {
+      "number": 9989
+    },
+    {
+      "number": 10015
+    }
+  ]
+}

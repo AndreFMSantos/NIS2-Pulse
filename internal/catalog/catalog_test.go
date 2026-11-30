@@ -527,7 +527,7 @@ func TestSourcesCheckedAtIsADateNotInTheFuture(t *testing.T) {
 
 // Annex IV of Regulamento 756/2026 (public relevant entities, groups B and A) has T.PEW, which names
 // email authentication, secure protocols and certificates; group A adds the security headers of web pages.
-// It does not apply to the private essential and important entities of annex III, and the references say so.
+// It does not apply to the essential and important entities of annex III, and the references say so.
 func TestCNCSAnnexIVTPEWMapping(t *testing.T) {
 	groupB := []string{
 		"email.spf.present", "email.spf.policy", "email.dkim.key", "email.dmarc.present", "email.dmarc.policy",

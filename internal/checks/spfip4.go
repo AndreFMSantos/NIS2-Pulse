@@ -8,6 +8,7 @@ import (
 
 	"codeberg.org/miekg/dns"
 
+	"github.com/AndreFMSantos/NIS2-Pulse/internal/catalog/message"
 	"github.com/AndreFMSantos/NIS2-Pulse/internal/dnsx"
 	"github.com/AndreFMSantos/NIS2-Pulse/internal/finding"
 )
@@ -94,9 +95,10 @@ func spfIP4Finding(ctx context.Context, r dnsx.Resolver, domain, rec string) (fi
 	if len(unmatched) == 0 {
 		return finding.Finding{}, false
 	}
-	return finding.Finding{ID: idSPFIP4, Area: finding.AreaEmail, Tier: finding.TierPassive,
-		Status: finding.StatusInfo, Fixer: finding.FixerOrganization, Evidence: unmatched,
-		Detail: "this is correct if mail leaves through another server, and a mistake if it was meant to be the mail server of the domain: confirm the real sending address in the headers of a message you sent"}, true
+	f := finding.Finding{ID: idSPFIP4, Area: finding.AreaEmail, Tier: finding.TierPassive,
+		Status: finding.StatusInfo, Fixer: finding.FixerOrganization, Evidence: unmatched}
+	f.Explain(message.SPFIP4Unmatched.With())
+	return f, true
 }
 
 // parsePrefix reads the argument of an ip4/ip6 term: an address with an

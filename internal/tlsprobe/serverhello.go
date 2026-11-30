@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"io"
 	"syscall"
+
+	"github.com/AndreFMSantos/NIS2-Pulse/internal/catalog/message"
 )
 
 // Kind classifies a server's first answer to a ClientHello.
@@ -36,6 +38,8 @@ type Response struct {
 	AlertDesc  byte
 
 	Detail string // why the answer is KindNotTLS
+	// Why is Detail as a message that reports can translate.
+	Why message.Msg
 }
 
 const (
@@ -58,8 +62,9 @@ var helloRetryRandom = [32]byte{
 	0xC2, 0xA2, 0x11, 0x16, 0x7A, 0xBB, 0x8C, 0x5E, 0x07, 0x9E, 0x09, 0xE2, 0xC8, 0xA8, 0x33, 0x9C,
 }
 
-func notTLS(format string, args ...any) (Response, error) {
-	return Response{Kind: KindNotTLS, Detail: fmt.Sprintf(format, args...)}, nil
+func notTLS(reason *message.Template, args ...any) (Response, error) {
+	why := reason.With(args...)
+	return Response{Kind: KindNotTLS, Detail: why.String(), Why: why}, nil
 }
 
 // ReadResponse reads the server's first answer from r. It reads untrusted
@@ -76,7 +81,7 @@ func ReadResponse(r io.Reader) (Response, error) {
 		case n == 0 && (errors.Is(err, io.EOF) || isReset(err)):
 			return Response{Kind: KindClosed}, nil
 		case n > 0 && hdr[0] != recordAlert && hdr[0] != recordHandshake && errors.Is(err, io.ErrUnexpectedEOF):
-			return notTLS("the first bytes % x do not form a TLS record", hdr[:n])
+			return notTLS(message.NotTLSFirstBytes, hdr[:n])
 		}
 		return Response{}, err
 	}
@@ -84,7 +89,7 @@ func ReadResponse(r io.Reader) (Response, error) {
 	typ, major := hdr[0], hdr[1]
 	length := int(binary.BigEndian.Uint16(hdr[3:5]))
 	if (typ != recordAlert && typ != recordHandshake) || major != 3 || length == 0 || length > maxRecord {
-		return notTLS("the first bytes % x do not form a TLS record header", hdr[:])
+		return notTLS(message.NotTLSHeader, hdr[:])
 	}
 	payload := make([]byte, length)
 	if _, err := io.ReadFull(r, payload); err != nil {
@@ -93,7 +98,7 @@ func ReadResponse(r io.Reader) (Response, error) {
 
 	if typ == recordAlert {
 		if len(payload) < 2 {
-			return notTLS("alert record of %d byte(s), too short", len(payload))
+			return notTLS(message.NotTLSShortAlert, len(payload))
 		}
 		return Response{Kind: KindAlert, AlertLevel: payload[0], AlertDesc: payload[1]}, nil
 	}
@@ -104,7 +109,7 @@ func ReadResponse(r io.Reader) (Response, error) {
 		if len(msg) >= 4 {
 			total := 4 + (int(msg[1])<<16 | int(msg[2])<<8 | int(msg[3]))
 			if total > maxHandshake {
-				return notTLS("handshake message of %d bytes is too large for a ServerHello", total)
+				return notTLS(message.NotTLSHandshakeTooLarge, total)
 			}
 			if len(msg) >= total {
 				return parseServerHello(msg[:total])
@@ -117,14 +122,14 @@ func ReadResponse(r io.Reader) (Response, error) {
 		}
 		nlen := int(binary.BigEndian.Uint16(next[3:5]))
 		if next[0] != recordHandshake || next[1] != 3 || nlen == 0 || nlen > maxRecord {
-			return notTLS("a fragmented handshake continues with an invalid record % x", next[:])
+			return notTLS(message.NotTLSBadContinuation, next[:])
 		}
 		more := make([]byte, nlen)
 		if _, err := io.ReadFull(r, more); err != nil {
 			return Response{}, fmt.Errorf("truncated TLS record: %w", err)
 		}
 		if len(msg)+len(more) > maxHandshake+maxRecord {
-			return notTLS("the handshake message is too large for a ServerHello")
+			return notTLS(message.NotTLSMessageTooLarge)
 		}
 		msg = append(msg, more...)
 	}
@@ -133,12 +138,12 @@ func ReadResponse(r io.Reader) (Response, error) {
 // parseServerHello decodes a complete handshake message that should be a ServerHello.
 func parseServerHello(msg []byte) (Response, error) {
 	if msg[0] != 2 {
-		return notTLS("the first handshake message has type %d, expected ServerHello (2)", msg[0])
+		return notTLS(message.NotTLSWrongType, msg[0])
 	}
 	body := msg[4:]
 	// server_version(2) random(32) session_id_len(1)
 	if len(body) < 35 {
-		return notTLS("ServerHello of %d bytes is too short", len(body))
+		return notTLS(message.NotTLSShortHello, len(body))
 	}
 	version := binary.BigEndian.Uint16(body[0:2])
 	var random [32]byte
@@ -146,7 +151,7 @@ func parseServerHello(msg []byte) (Response, error) {
 	sidLen := int(body[34])
 	rest := body[35:]
 	if len(rest) < sidLen+3 {
-		return notTLS("ServerHello is cut short after the session id")
+		return notTLS(message.NotTLSCutSession)
 	}
 	rest = rest[sidLen:]
 	cipher := binary.BigEndian.Uint16(rest[0:2])
@@ -156,17 +161,17 @@ func parseServerHello(msg []byte) (Response, error) {
 		extLen := int(binary.BigEndian.Uint16(rest[0:2]))
 		rest = rest[2:]
 		if extLen > len(rest) {
-			return notTLS("ServerHello extensions claim %d bytes but only %d follow", extLen, len(rest))
+			return notTLS(message.NotTLSExtensionsLength, extLen, len(rest))
 		}
 		rest = rest[:extLen]
 		for len(rest) > 0 {
 			if len(rest) < 4 {
-				return notTLS("a ServerHello extension header is cut short")
+				return notTLS(message.NotTLSCutExtension)
 			}
 			typ := binary.BigEndian.Uint16(rest[0:2])
 			l := int(binary.BigEndian.Uint16(rest[2:4]))
 			if l > len(rest)-4 {
-				return notTLS("a ServerHello extension claims %d bytes but only %d follow", l, len(rest)-4)
+				return notTLS(message.NotTLSExtensionLength, l, len(rest)-4)
 			}
 			if typ == extSupportedVersions && l == 2 {
 				version = binary.BigEndian.Uint16(rest[4:6])

@@ -7,7 +7,7 @@ var en = map[string]Entry{
 	// ---- Email: profile, SPF, DKIM, DMARC ----
 	"email.mx.profile": {
 		Title:   "Mail profile (MX records)",
-		Why:     "MX records say who receives the domain's email. A domain with no MX receives mail badly but can still be used to send or spoof email, so how SPF and DMARC are judged depends on this profile.",
+		Why:     "MX records say who receives the domain's email. With no MX records, senders try to deliver to the domain's own address (A or AAAA records). A null MX is how a domain says it receives no email. Even then it can still be used to send or spoof email, so how SPF and DMARC are judged depends on this profile.",
 		Fix:     "If the domain does not receive email, declare a null MX (RFC 7505). If it does, check that the MX records point to the right servers.",
 		Example: "{{domain}}. IN MX 0 .",
 		Verify:  "dig +short MX {{domain}}",
@@ -80,7 +80,7 @@ var en = map[string]Entry{
 	},
 	"email.dmarc.enforcement": {
 		Title:  "The DMARC policy is applied in full",
-		Why:    "With t=y (test mode) or with pct below 100, part of the spoofed messages escapes the policy. They are meant for a gradual rollout, not as a final state. RFC 9989 removed the pct tag and introduced t.",
+		Why:    "With t=y (test mode), the domain owner asks for one level below the policy to be applied: quarantine instead of reject, or nothing instead of quarantine. With pct below 100, receivers that still follow the old standard may apply the policy to only part of the messages. They are meant for a gradual rollout, not as a final state. RFC 9989 removed the pct tag and introduced t.",
 		Fix:    "Remove t=y (the default is t=n) and the pct tag when the rollout is over.",
 		Verify: "dig +short TXT _dmarc.{{domain}}",
 	},
@@ -94,14 +94,14 @@ var en = map[string]Entry{
 	// ---- Email: MTA-STS, TLS-RPT, DANE, STARTTLS ----
 	"email.mtasts.record": {
 		Title:   "MTA-STS record",
-		Why:     "MTA-STS (RFC 8461) makes servers that send to the domain use TLS with a valid certificate. Without it, an attacker on the network can force delivery in clear text (a downgrade attack).",
+		Why:     "With MTA-STS (RFC 8461) in enforce mode, sending servers that support it only deliver mail to the domain over TLS with a valid certificate. Without it, an attacker on the network can force delivery in clear text (a downgrade attack).",
 		Fix:     "Publish the record and serve the policy over HTTPS. The id must change whenever the policy changes (for example, the date).",
 		Example: "_mta-sts.{{domain}}. IN TXT \"v=STSv1; id=20261109T000000\"\n; file https://mta-sts.{{domain}}/.well-known/mta-sts.txt\nversion: STSv1\nmode: testing\nmx: <mx-host>\nmax_age: 86400",
 		Verify:  "dig +short TXT _mta-sts.{{domain}}",
 	},
 	"email.mtasts.fetch": {
 		Title:  "The MTA-STS policy can be downloaded",
-		Why:    "The record only counts if the policy exists over HTTPS, with a valid certificate, no redirects, as plain text and under 64 KiB.",
+		Why:    "The record is only useful if the policy can be downloaded over HTTPS, with a valid certificate, a 200 response and no redirects. RFC 8461 also recommends that senders check the file is served as plain text (text/plain), and suggests a maximum size of 64 KiB, which each sender may impose.",
 		Fix:    "Serve the file at https://mta-sts.{{domain}}/.well-known/mta-sts.txt with Content-Type text/plain, a valid certificate for mta-sts.{{domain}} and no redirect.",
 		Verify: "curl -sS -i https://mta-sts.{{domain}}/.well-known/mta-sts.txt",
 	},
@@ -113,7 +113,7 @@ var en = map[string]Entry{
 	},
 	"email.mtasts.mx": {
 		Title:  "The MTA-STS policy covers the real MX hosts",
-		Why:    "In enforce mode, an MX that the policy does not list stops receiving email: senders refuse to deliver. It is a frequent mistake when changing email provider.",
+		Why:    "In enforce mode, senders that apply the policy refuse to deliver to an MX that it does not list. It is a frequent mistake when changing email provider.",
 		Fix:    "Make the mx: lines of the policy match the current MX records in the DNS (patterns such as *.provider.example are allowed) and increase the record id.",
 		Verify: "dig +short MX {{domain}}\ncurl -sS https://mta-sts.{{domain}}/.well-known/mta-sts.txt",
 	},
@@ -140,7 +140,7 @@ var en = map[string]Entry{
 	"email.dane.params": {
 		Title:  "TLSA record parameters",
 		Why:    "The usage, selector and matching type must be defined values and the data length must fit, otherwise the record is unusable.",
-		Fix:    "Use the usual values: 3 1 1 (DANE-EE, public key, SHA-256) or 2 1 1 (DANE-TA).",
+		Fix:    "Use the usual values: 3 1 1 (DANE-EE, public key, SHA-256) or, as a second choice, 2 0 1 (DANE-TA, full certificate, SHA-256).",
 		Verify: "dig +short TLSA _25._tcp.<mx-host>",
 	},
 	"email.dane.match": {
@@ -183,7 +183,7 @@ var en = map[string]Entry{
 	},
 	"dns.dnssec.algorithm": {
 		Title:  "DNSSEC signing algorithm",
-		Why:    "SHA-1 based algorithms (5 and 7) are discouraged (RFC 9904), as is a DS with only a SHA-1 digest.",
+		Why:    "Some old algorithms and digests must no longer be used. RFC 9905 says SHA-1 algorithms (RSASHA1 and RSASHA1-NSEC3-SHA1, 5 and 7) must not be used to sign or to create DS records, and the IANA registry also forbids the SHA-1 digest in a DS. Those cases are failures. RSASHA512, which the registry does not recommend for signing, and a forbidden digest published next to an accepted one are warnings.",
 		Fix:    "Switch to ECDSA P-256 (13) or Ed25519 (15) at the DNS provider and use a SHA-256 digest in the DS.",
 		Verify: "dig +short DNSKEY {{domain}}\ndig +short DS {{domain}}",
 	},
@@ -195,15 +195,15 @@ var en = map[string]Entry{
 	},
 	"dns.caa.present": {
 		Title:   "CAA records",
-		Why:     "CAA (RFC 8659) says which certificate authorities may issue certificates for the domain. Without CAA, any public CA may.",
+		Why:     "CAA (RFC 8659) says which certificate authorities may issue certificates for the domain. If a name has no CAA, the CAA of the first parent name that has one applies, which can be a suffix such as the TLD. With no CAA at any level, CAA does not limit which public CA may issue.",
 		Fix:     "Publish a CAA record with the CA you use and, if you want, a contact for incidents.",
 		Example: "{{domain}}. IN CAA 0 issue \"letsencrypt.org\"\n{{domain}}. IN CAA 0 iodef \"mailto:security@{{domain}}\"",
 		Verify:  "dig +short CAA {{domain}}",
 	},
 	"dns.caa.issue": {
 		Title:  "CAA restricts who may issue",
-		Why:    "A CAA with only iodef or issuewild restricts little. issue \";\" forbids all issuance, which is right for a domain without certificates.",
-		Fix:    "Add one issue line for each authorised CA.",
+		Why:    "issue lines say which CAs may issue certificates. issuewild lines count only for wildcard certificates (such as *.example.com) and, when present, replace the issue lines for those. So with only issuewild the other certificates stay unrestricted, and with only iodef nothing is restricted. issue \";\" authorises nobody, but an issuewild line naming a CA still allows wildcards.",
+		Fix:    "Add one issue line for each authorised CA. If you use no wildcard certificates, also add issuewild \";\". If you use no certificates at all, use issue \";\" and leave no issuewild line that authorises a CA.",
 		Verify: "dig +short CAA {{domain}}",
 	},
 	"dns.caa.iodef": {
@@ -217,7 +217,7 @@ var en = map[string]Entry{
 	// ---- Transport: TLS ----
 	"transport.tls.legacy": {
 		Title:   "Old TLS versions enabled",
-		Why:     "SSLv3, TLS 1.0 and TLS 1.1 have known weaknesses and were retired by RFC 8996. Accepting them allows downgrade attacks.",
+		Why:     "SSLv3, TLS 1.0 and TLS 1.1 have known weaknesses and were retired by the standards (SSLv3 by RFC 7568; TLS 1.0 and 1.1 by RFC 8996). Accepting them allows downgrade attacks.",
 		Fix:     "Disable them on the web server or the load balancer.",
 		Example: "# nginx\nssl_protocols TLSv1.2 TLSv1.3;",
 		Verify:  "# Must fail. Recent openssl versions may need -cipher 'DEFAULT:@SECLEVEL=0'\nopenssl s_client -connect {{domain}}:443 -servername {{domain}} -tls1_1",
@@ -230,8 +230,8 @@ var en = map[string]Entry{
 		Verify:  "openssl s_client -connect {{domain}}:443 -servername {{domain}} -tls1_3",
 	},
 	"transport.tls.weakciphers": {
-		Title:   "Broken cipher suites",
-		Why:     "NULL, EXPORT, anonymous, RC4, DES or 3DES suites offer no real protection. The severity follows the worst suite accepted.",
+		Title:   "Weak or broken cipher suites",
+		Why:     "NULL, EXPORT, anonymous, RC4 and DES suites give no real protection and are failures, as are RC2 and MD5. 3DES and IDEA are weak but less serious: they are a warning. For 3DES, RFC 9325 says it should not be used, because it is worth less than 128 bits of security. The severity follows the worst suite accepted.",
 		Fix:     "Restrict the suite list to the recommended ones (AEAD with ECDHE).",
 		Example: "# nginx\nssl_ciphers ECDHE+AESGCM:ECDHE+CHACHA20;\nssl_prefer_server_ciphers off;",
 		Verify:  "# Must fail\nopenssl s_client -connect {{domain}}:443 -servername {{domain}} -cipher 'aNULL:eNULL:EXPORT:RC4:DES'",
@@ -320,7 +320,7 @@ var en = map[string]Entry{
 	},
 	"transport.hsts.header": {
 		Title:   "HSTS (Strict-Transport-Security)",
-		Why:     "HSTS (RFC 6797) makes the browser always use HTTPS, which prevents downgrade and interception attacks on the first unencrypted connection.",
+		Why:     "Once a browser has received the HSTS header (RFC 6797), it always uses HTTPS for this site, which hinders downgrade and interception attacks on later visits. The first visit stays exposed unless the browser already knows the site from a preload list.",
 		Fix:     "Send the header on every HTTPS response. Start with a low value and raise it.",
 		Example: "Strict-Transport-Security: max-age=31536000; includeSubDomains",
 		Verify:  "curl -sSI https://{{domain}} | grep -i strict-transport-security",

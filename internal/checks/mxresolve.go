@@ -8,6 +8,7 @@ import (
 
 	"codeberg.org/miekg/dns"
 
+	"github.com/AndreFMSantos/NIS2-Pulse/internal/catalog/message"
 	"github.com/AndreFMSantos/NIS2-Pulse/internal/dnsx"
 	"github.com/AndreFMSantos/NIS2-Pulse/internal/finding"
 )
@@ -99,23 +100,23 @@ func mxResolvesFinding(ctx context.Context, r dnsx.Resolver, hosts []string) fin
 		Severity: finding.SeverityHigh, Fixer: finding.FixerOrganization, Evidence: ev}
 	switch {
 	case unknownCount == len(hosts):
-		return finding.Unknown(idMXResolves, finding.AreaEmail, finding.TierPassive,
-			"the A and AAAA lookups of the mail hosts failed")
+		return finding.Unknown(idMXResolves, finding.AreaEmail, finding.TierPassive, message.MXLookupsFailed.With())
+
 	case okCount == 0 && brokenCount > 0:
 		f.Status = finding.StatusFail
-		f.Detail = "none of the mail hosts named by the MX records resolves to an address: senders cannot deliver mail to this domain (RFC 5321 §5.1)"
+		f.Explain(message.MXNoneResolves.With())
 	case brokenCount > 0:
 		f.Status, f.Severity = finding.StatusWarn, finding.SeverityMedium
-		f.Detail = "some mail hosts named by the MX records do not resolve: mail still arrives through the others, but redundancy is lost and senders may queue or bounce messages"
+		f.Explain(message.MXSomeResolve.With())
 	case aliasCount > 0:
 		f.Status, f.Severity = finding.StatusWarn, finding.SeverityMedium
-		f.Detail = "an MX record points to an alias (CNAME), which RFC 2181 §10.3 forbids; many servers cope, some do not"
+		f.Explain(message.MXAlias.With())
 	case unknownCount > 0:
-		return finding.Unknown(idMXResolves, finding.AreaEmail, finding.TierPassive,
-			"the A and AAAA lookups of "+strings.Join(failedHosts(ev), ", ")+" failed")
+		return finding.Unknown(idMXResolves, finding.AreaEmail, finding.TierPassive, message.MXLookupsFailedFor.With(strings.Join(failedHosts(ev), ", ")))
+
 	default:
 		f.Status = finding.StatusPass
-		f.Detail = "every mail host named by the MX records resolves to an address"
+		f.Explain(message.MXAllResolve.With())
 	}
 	return f
 }

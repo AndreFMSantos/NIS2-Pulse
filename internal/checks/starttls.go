@@ -17,6 +17,7 @@ import (
 
 	"codeberg.org/miekg/dns"
 
+	"github.com/AndreFMSantos/NIS2-Pulse/internal/catalog/message"
 	"github.com/AndreFMSantos/NIS2-Pulse/internal/certinspect"
 	"github.com/AndreFMSantos/NIS2-Pulse/internal/dnssec"
 	"github.com/AndreFMSantos/NIS2-Pulse/internal/engine"
@@ -96,7 +97,7 @@ const (
 type hostProbe struct {
 	host    string
 	outcome probeOutcome
-	reason  string // why not tested, or the failure detail
+	reason  message.Msg // why not tested, or the failure detail
 	res     *certinspect.Result
 	dane    hostDANE
 }
@@ -114,9 +115,10 @@ func (e *stepError) Unwrap() error { return e.err }
 
 var errNoSTARTTLS = errors.New("the server does not offer STARTTLS")
 
-func stFinding(id string, status finding.Status, sev finding.Severity, ev []string, detail string) finding.Finding {
+func stFinding(id string, status finding.Status, sev finding.Severity, ev []string, why message.Msg) finding.Finding {
 	f := finding.Finding{ID: id, Area: finding.AreaEmail, Tier: finding.TierActive,
-		Status: status, Severity: sev, Evidence: ev, Detail: detail}
+		Status: status, Severity: sev, Evidence: ev}
+	f.Explain(why)
 	if status == finding.StatusPass || status == finding.StatusWarn || status == finding.StatusFail {
 		f.Fixer = finding.FixerOrganization
 	}
@@ -125,25 +127,25 @@ func stFinding(id string, status finding.Status, sev finding.Severity, ev []stri
 
 // Run implements engine.Check.
 func (c StartTLS) Run(ctx context.Context, t engine.Target, d engine.Deps) []finding.Finding {
-	one := func(status finding.Status, detail string) []finding.Finding {
-		return []finding.Finding{stFinding(idSTService, status, "", nil, detail)}
+	one := func(status finding.Status, why message.Msg) []finding.Finding {
+		return []finding.Finding{stFinding(idSTService, status, "", nil, why)}
 	}
 	if d.Dial == nil {
-		return one(finding.StatusUnknown, "no dialer available")
+		return one(finding.StatusUnknown, message.NoDialer.With())
 	}
 	ehlo := c.EHLOName
 	if ehlo == "" {
 		ehlo = DefaultEHLOName
 	}
 	if !smtpprobe.ValidName(ehlo) {
-		return one(finding.StatusUnknown, fmt.Sprintf("%q is not a valid EHLO name, so no connection was made", ehlo))
+		return one(finding.StatusUnknown, message.STBadEHLO.With(ehlo))
 	}
 	hosts, _, err := lookupMX(ctx, d.DNS, t.Domain) // a null MX comes back as no hosts
 	if err != nil {
-		return one(finding.StatusUnknown, err.Error())
+		return one(finding.StatusUnknown, message.FromError(err))
 	}
 	if len(hosts) == 0 {
-		return one(finding.StatusInfo, "the domain does not receive email: no mail server was contacted")
+		return one(finding.StatusInfo, message.STNoMail.With())
 	}
 	sort.Strings(hosts)
 	hosts = uniq(hosts)
@@ -203,9 +205,9 @@ func (c StartTLS) probeHost(ctx context.Context, d engine.Deps, host, ehlo strin
 	case errors.Is(err, errNoSTARTTLS):
 		hp.outcome = outNoTLS
 	case errors.As(err, &he):
-		hp.outcome, hp.reason = outHandshake, he.Err.Error()
+		hp.outcome, hp.reason = outHandshake, message.FromError(he.Err)
 	case errors.As(err, &re) && re.Stage == "STARTTLS":
-		hp.outcome, hp.reason = outRefused, re.Error()
+		hp.outcome, hp.reason = outRefused, replyMessage(re)
 	case errors.As(err, &se) && se.connect:
 		hp.reason = connectReason(se.err)
 	default:
@@ -216,35 +218,39 @@ func (c StartTLS) probeHost(ctx context.Context, d engine.Deps, host, ehlo strin
 
 // connectReason explains a failed connection to port 25 in terms an
 // administrator can act on.
-func connectReason(err error) string {
+func connectReason(err error) message.Msg {
 	var dnsErr *net.DNSError
 	switch {
 	case errors.Is(err, safenet.ErrNonPublicAddress):
-		return "the host resolves to a non-public address, so nis2-pulse refused to connect (safety rule)"
+		return message.STHostNonPublic.With()
 	case errors.As(err, &dnsErr) && dnsErr.IsNotFound:
-		return "the MX host name does not resolve to any address"
+		return message.STHostNoAddress.With()
 	case errors.Is(err, syscall.ECONNREFUSED):
-		return "connection refused on port 25 (the server does not accept mail, or port 25 is filtered)"
+		return message.STRefused25.With()
 	case errors.Is(err, syscall.ENETUNREACH) || errors.Is(err, syscall.EHOSTUNREACH):
-		return "the network is unreachable from here"
+		return message.STUnreachable.With()
 	case isTimeout(err):
-		return "the connection timed out: outbound port 25 is blocked by many ISPs and cloud providers, so this may say nothing about the server"
+		return message.STConnectTimedOut.With()
 	}
-	return "could not connect to port 25: " + err.Error()
+	return message.STConnectFailed.With(err)
 }
 
-func smtpReason(err error) string {
+func replyMessage(re *smtpprobe.ReplyError) message.Msg {
+	return message.STReply.With(re.Code, re.Stage, re.Text)
+}
+
+func smtpReason(err error) message.Msg {
 	var re *smtpprobe.ReplyError
 	var pe *smtpprobe.ProtocolError
 	switch {
 	case errors.As(err, &re):
-		return re.Error() + " (a refusing or busy server is not a verdict on its TLS)"
+		return message.STBusy.With(replyMessage(re))
 	case errors.As(err, &pe):
-		return "the server did not speak SMTP: " + pe.Error()
+		return message.STNotSMTP.With(pe.Explanation())
 	case isTimeout(err):
-		return "the server did not answer in time"
+		return message.STNoAnswer.With()
 	}
-	return "SMTP dialogue failed: " + err.Error()
+	return message.STDialogueFailed.With(err)
 }
 
 func inDomain(host, domain string) bool {
@@ -274,18 +280,18 @@ func assembleSTARTTLS(ps []hostProbe, domain string, capped bool, now time.Time)
 			ev = append(ev, p.host+": tested")
 			continue
 		}
-		ev = append(ev, p.host+": not tested ("+p.reason+")")
+		ev = append(ev, p.host+": not tested ("+p.reason.String()+")")
 	}
 	if capped {
 		ev = append(ev, fmt.Sprintf("only the first %d MX hosts were examined", maxMXHosts))
 	}
 	if tested == 0 {
 		return []finding.Finding{stFinding(idSTService, finding.StatusUnknown, "", ev,
-			"no MX host could be tested, so nothing is known about STARTTLS: "+ps[0].reason)}
+			message.STNoHostTested.With(ps[0].reason))}
 	}
-	detail := ""
+	var detail message.Msg
 	if tested < len(ps) {
-		detail = fmt.Sprintf("%d of %d MX hosts could not be tested", len(ps)-tested, len(ps))
+		detail = message.STSomeUntested.With(len(ps)-tested, len(ps))
 	}
 	out = append(out, stFinding(idSTService, finding.StatusInfo, "", ev, detail))
 
@@ -303,26 +309,27 @@ func assembleSTARTTLS(ps []hostProbe, domain string, capped bool, now time.Time)
 }
 
 func offeredFinding(ps []hostProbe, domain string) finding.Finding {
-	var ev, bad, why []string
+	var ev, bad []string
+	var why message.List
 	for _, p := range ps {
 		switch p.outcome {
 		case outNoTLS:
 			ev = append(ev, p.host+": STARTTLS not offered")
 			bad = append(bad, p.host)
-			why = append(why, p.host+" does not offer STARTTLS")
+			why = append(why, message.STHostNotOffered.With(p.host))
 		case outRefused:
-			ev = append(ev, p.host+": STARTTLS offered but refused ("+p.reason+")")
+			ev = append(ev, p.host+": STARTTLS offered but refused ("+p.reason.String()+")")
 			bad = append(bad, p.host)
-			why = append(why, p.host+" advertises STARTTLS but refuses it ("+p.reason+")")
+			why = append(why, message.STHostRefused.With(p.host, p.reason))
 		case outHandshake, outInspected:
 			ev = append(ev, p.host+": STARTTLS offered")
 		}
 	}
 	if len(bad) == 0 {
-		return stFinding(idSTOffered, finding.StatusPass, finding.SeverityHigh, ev, "")
+		return stFinding(idSTOffered, finding.StatusPass, finding.SeverityHigh, ev, message.Msg{})
 	}
 	f := stFinding(idSTOffered, finding.StatusFail, finding.SeverityHigh, ev,
-		strings.Join(why, "; ")+": mail is delivered to it without encryption (or not at all), and senders that require TLS cannot deliver")
+		message.STUnencrypted.With(why))
 	f.Fixer = fixerFor(bad, domain)
 	return f
 }
@@ -332,7 +339,7 @@ func tlsVersionFinding(ps []hostProbe, domain string) *finding.Finding {
 	for _, p := range ps {
 		switch {
 		case p.outcome == outHandshake:
-			ev = append(ev, p.host+": TLS handshake failed ("+p.reason+")")
+			ev = append(ev, p.host+": TLS handshake failed ("+p.reason.String()+")")
 			failed = append(failed, p.host)
 		case p.res != nil:
 			ev = append(ev, fmt.Sprintf("%s: %s %s", p.host, tlsprobe.VersionName(p.res.TLSVersion), cipherName(p.res.CipherSuite)))
@@ -348,14 +355,14 @@ func tlsVersionFinding(ps []hostProbe, domain string) *finding.Finding {
 	switch {
 	case len(old) > 0:
 		f = stFinding(idSTTLS, finding.StatusFail, finding.SeverityHigh, ev,
-			"the best protocol "+strings.Join(old, ", ")+" negotiated is older than TLS 1.2 (obsolete since RFC 8996)")
+			message.STOldTLS.With(strings.Join(old, ", ")))
 		f.Fixer = fixerFor(old, domain)
 	case len(failed) > 0:
 		f = stFinding(idSTTLS, finding.StatusWarn, finding.SeverityMedium, ev,
-			"the TLS handshake failed after STARTTLS on "+strings.Join(failed, ", ")+": the server may support only protocols or suites that current clients refuse")
+			message.STHandshakeFailed.With(strings.Join(failed, ", ")))
 		f.Fixer = fixerFor(failed, domain)
 	default:
-		f = stFinding(idSTTLS, finding.StatusPass, finding.SeverityMedium, ev, "")
+		f = stFinding(idSTTLS, finding.StatusPass, finding.SeverityMedium, ev, message.Msg{})
 	}
 	return &f
 }
@@ -380,11 +387,11 @@ func certificateFinding(ps []hostProbe, domain string, now time.Time) *finding.F
 		return nil
 	}
 	if len(bad) == 0 {
-		f := stFinding(idSTCert, finding.StatusPass, finding.SeverityMedium, ev, "")
+		f := stFinding(idSTCert, finding.StatusPass, finding.SeverityMedium, ev, message.Msg{})
 		return &f
 	}
 	f := stFinding(idSTCert, finding.StatusWarn, finding.SeverityMedium, ev,
-		"most senders accept this (opportunistic TLS), but a sender that enforces MTA-STS or DANE will refuse to deliver to these hosts")
+		message.STBadCertificate.With())
 	f.Fixer = fixerFor(bad, domain)
 	return &f
 }
@@ -461,11 +468,11 @@ func daneMatchFinding(ps []hostProbe) *finding.Finding {
 		return nil
 	}
 	if len(bad) == 0 {
-		f := stFinding(idDANEMatch, finding.StatusPass, finding.SeverityHigh, ev, "")
+		f := stFinding(idDANEMatch, finding.StatusPass, finding.SeverityHigh, ev, message.Msg{})
 		return &f
 	}
 	f := stFinding(idDANEMatch, finding.StatusFail, finding.SeverityHigh, ev,
-		"senders that use DANE will refuse to deliver mail to "+strings.Join(bad, ", ")+" until the TLSA records and the certificate agree (often a certificate was renewed without updating DNS)")
+		message.DANEMismatch.With(strings.Join(bad, ", ")))
 	return &f
 }
 

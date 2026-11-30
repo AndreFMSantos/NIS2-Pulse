@@ -34,10 +34,10 @@ func TestEnglishReportExplainsEachItem(t *testing.T) {
 	}}
 	out := renderEN(t, r)
 	for _, want := range []string{
-		"**Why:**", "**How to fix:**", "**Example:**", "**How to verify:**", "**Sources:**", "**Observed evidence:**",
-		"**European guidance (non-binding):**", "**Legal framing**", "does not mean that the entity complies",
+		"**Why:**", "**How to fix:**", "**Example:**", "**How to verify:**", "**Sources and framing (annex A):** technical sources S1", "**Observed evidence:**",
+		"## Annex A: sources and framing", "European guidance (non-binding)", "### A.3 Legal framing", "does not mean that the entity complies",
 		"Who fixes it: provider", "severity high", "Failure ·", "_dmarc.example.pt",
-		"Decree-Law no. 125/2025, art. 27(1)(g)", "only for the entities it covers", "ENISA, Technical Implementation Guidance",
+		"Cybersecurity legal regime (annex to Decree-Law no. 125/2025), art. 27(1)(g)", "only for the entities it covers", "ENISA, Technical Implementation Guidance",
 		"Implementing Regulation (EU) 2024/2690 applies directly",
 	} {
 		if !strings.Contains(out, want) {
