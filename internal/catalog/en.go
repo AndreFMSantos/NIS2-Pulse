@@ -8,7 +8,7 @@ var en = map[string]Entry{
 	"email.mx.profile": {
 		Title:   "Mail profile (MX records)",
 		Why:     "MX records say who receives the domain's email. With no MX records, senders try to deliver to the domain's own address (A or AAAA records). A null MX is how a domain says it receives no email. Even then it can still be used to send or spoof email, so how SPF and DMARC are judged depends on this profile.",
-		Fix:     "If the domain does not receive email, declare a null MX (RFC 7505). If it does, check that the MX records point to the right servers.",
+		Fix:     "If the domain neither receives nor sends email, declare a null MX (RFC 7505); a domain used as a sender address should not publish one (RFC 7505 §4.2). If it receives email, check that the MX records point to the right servers.",
 		Example: "{{domain}}. IN MX 0 .",
 		Verify:  "dig +short MX {{domain}}",
 	},
@@ -26,6 +26,13 @@ var en = map[string]Entry{
 		Example: "blog.{{domain}}. IN MX 10 mail.blog.{{domain}}.\nmail.blog.{{domain}}. IN A 192.0.2.25",
 		Verify:  "dig +short MX blog.{{domain}}\ndig +short A mail.blog.{{domain}}",
 	},
+	"email.spf.nullmx": {
+		Title:   "Null MX published alongside an SPF record that authorises senders",
+		Why:     "A null MX record (MX 0 .) states that the domain does not receive email, yet its SPF record authorises senders. RFC 7505 (§4.2) advises against publishing a null MX for domains used in sender addresses, because receivers that verify return addresses may reject mail from them.",
+		Fix:     "If the domain sends email (for instance via a mail provider), remove the null MX and publish the real MX records instead. If the domain does not send email, restrict the SPF record so it authorises no sender.",
+		Example: "{{domain}}. IN TXT \"v=spf1 -all\"",
+		Verify:  "dig +short MX {{domain}}\ndig +short TXT {{domain}}",
+	},
 	"email.spf.ip4": {
 		Title:   "SPF ip4/ip6 addresses match the domain",
 		Why:     "An SPF address that belongs to none of the domain own servers may be right (mail leaves through another server), but it is also what a mistake looks like: the web server address instead of the mail server, or an old IP. If it is wrong, legitimate mail fails SPF.",
@@ -36,13 +43,13 @@ var en = map[string]Entry{
 	"email.spf.present": {
 		Title:   "SPF record exists and is unique",
 		Why:     "SPF (RFC 7208) says which servers may send email on behalf of the domain. Without it, or with more than one record, receivers cannot decide and the domain is easier to spoof.",
-		Fix:     "Publish exactly one SPF TXT record and list the authorised senders in it. If the domain does not send email, publish an SPF that forbids every sender.",
+		Fix:     "Publish exactly one SPF TXT record and list the authorised senders in it. If the domain does not send email, the operational advice of RFC 7208 (§10.1.2, non-normative) is an SPF that forbids every sender.",
 		Example: "; domain that sends email\n{{domain}}. IN TXT \"v=spf1 include:_spf.your-provider.example -all\"\n; domain that does not send email\n{{domain}}. IN TXT \"v=spf1 -all\"",
 		Verify:  "dig +short TXT {{domain}}",
 	},
 	"email.spf.policy": {
 		Title:  "Final SPF policy (-all, ~all, ?all)",
-		Why:    "The last mechanism decides what happens to senders that are not listed. -all rejects, ~all accepts but marks, ?all and +all protect nothing.",
+		Why:    "The final all mechanism gives the result for senders that are not listed (RFC 7208 §5.1). -all gives fail, a clear statement that they are not authorised; ~all gives softfail, a weak statement that receivers should not reject on alone (§8.5); ?all, or no all, gives neutral, which receivers must treat like no SPF (§8.2); +all authorises everyone. What receivers do with fail is their own policy (§8.4).",
 		Fix:    "End the SPF with -all once every legitimate sender is listed. Move from ~all to -all only after the DMARC reports show that nothing legitimate fails.",
 		Verify: "dig +short TXT {{domain}} | grep spf1",
 	},
@@ -54,7 +61,7 @@ var en = map[string]Entry{
 	},
 	"email.dkim.key": {
 		Title:   "DKIM key published and usable",
-		Why:     "DKIM (RFC 6376) signs messages to prove where they come from. A missing or duplicated record, one without a public key (empty p=, revoked key) or one in test mode (t=y) does not protect.",
+		Why:     "DKIM (RFC 6376) signs messages so that a domain takes responsibility for them (§1.2). A missing record, one without a public key (empty p=, revoked key) or one in test mode (t=y) does not protect; several records at one selector give undefined results (§3.6.2.2).",
 		Fix:     "Publish the key at the selector your email provider gives you, with the exact selector and public key it supplies.",
 		Example: "<selector>._domainkey.{{domain}}. IN TXT \"v=DKIM1; k=rsa; p=<public key>\"",
 		Verify:  "# The selector is in the s= field of the DKIM-Signature header of a message the domain sent\ndig +short TXT <selector>._domainkey.{{domain}}",
@@ -68,13 +75,13 @@ var en = map[string]Entry{
 	"email.dmarc.present": {
 		Title:   "DMARC record exists",
 		Why:     "DMARC (RFC 9989) ties SPF and DKIM to the visible From address and tells receivers what to do when they fail. Without it there is no policy against spoofing of the domain.",
-		Fix:     "Start with a monitoring policy with reports, fix the legitimate senders that fail, then move to quarantine and then reject. If the domain does not send email, publish the reject policy right away.",
+		Fix:     "Start with a monitoring policy with reports, fix the legitimate senders that fail, then move to quarantine and then reject. If the domain does not send email, the common practice is to publish the reject policy right away (RFC 9989 does not require it).",
 		Example: "; starting point\n_dmarc.{{domain}}. IN TXT \"v=DMARC1; p=none; rua=mailto:dmarc@{{domain}}\"\n; domain that does not send email\n_dmarc.{{domain}}. IN TXT \"v=DMARC1; p=reject\"",
 		Verify:  "dig +short TXT _dmarc.{{domain}}",
 	},
 	"email.dmarc.policy": {
 		Title:  "Active DMARC policy (quarantine or reject)",
-		Why:    "With p=none DMARC only observes: spoofed messages are still delivered. Only quarantine and reject protect.",
+		Why:    "With p=none the domain owner asks receivers for no action on mail that fails DMARC (RFC 9989 section 4.7): DMARC only observes, and what happens to spoofed messages depends on each receiver's own filters. Only quarantine and reject ask receivers to act.",
 		Fix:    "Read the aggregate reports, fix the legitimate senders that fail, and move to p=quarantine and then p=reject.",
 		Verify: "dig +short TXT _dmarc.{{domain}}",
 	},
@@ -125,14 +132,14 @@ var en = map[string]Entry{
 	},
 	"email.tlsrpt.record": {
 		Title:   "TLS reports (TLS-RPT)",
-		Why:     "TLS-RPT (RFC 8460) makes other servers send you reports of TLS failures. It is how you see MTA-STS and DANE problems before moving to enforce.",
+		Why:     "TLS-RPT (RFC 8460) makes the servers that send you email report on their TLS connections to you, failures included. It is how you see MTA-STS and DANE problems before moving to enforce.",
 		Fix:     "Publish the record with an address that somebody reads.",
 		Example: "_smtp._tls.{{domain}}. IN TXT \"v=TLSRPTv1; rua=mailto:tlsrpt@{{domain}}\"",
 		Verify:  "dig +short TXT _smtp._tls.{{domain}}",
 	},
 	"email.dane.tlsa": {
 		Title:   "DANE/TLSA records of the MX hosts",
-		Why:     "DANE (RFC 7672) pins the certificate of each mail server in the DNS, protected by DNSSEC. It is optional but gives strong protection. A TLSA record in an unsigned zone is ignored by senders, and a TLSA record with an invalid signature makes mail get held back.",
+		Why:     "DANE (RFC 7672) pins the certificate of each mail server in the DNS, protected by DNSSEC. It is optional but gives strong protection. A TLSA record in an unsigned zone is ignored by senders, and a TLSA record with an invalid signature makes senders treat that server as unreachable and not deliver through it, so mail waits when no other MX is left (§2.2).",
 		Fix:     "Sign the zone with DNSSEC and publish one TLSA record per MX host. Before replacing the certificate, publish the new TLSA next to the old one and wait for the TTL.",
 		Example: "_25._tcp.<mx-host>. IN TLSA 3 1 1 <SHA-256 hash of the public key>",
 		Verify:  "dig +dnssec +short TLSA _25._tcp.<mx-host>",
@@ -231,7 +238,7 @@ var en = map[string]Entry{
 	},
 	"transport.tls.weakciphers": {
 		Title:   "Weak or broken cipher suites",
-		Why:     "NULL, EXPORT, anonymous, RC4 and DES suites give no real protection and are failures, as are RC2 and MD5. 3DES and IDEA are weak but less serious: they are a warning. For 3DES, RFC 9325 says it should not be used, because it is worth less than 128 bits of security. The severity follows the worst suite accepted.",
+		Why:     "NULL, EXPORT, anonymous, RC4 and DES suites give no real protection and are failures, as are RC2, MD5 and, in TLS 1.2, static RSA, fixed DH and DHE key exchanges (prohibited by RFC 10015). 3DES and IDEA are weak but less serious: they are a warning (unless paired with RSA/DH/DHE in TLS 1.2). The severity follows the worst suite accepted.",
 		Fix:     "Restrict the suite list to the recommended ones (AEAD with ECDHE).",
 		Example: "# nginx\nssl_ciphers ECDHE+AESGCM:ECDHE+CHACHA20;\nssl_prefer_server_ciphers off;",
 		Verify:  "# Must fail\nopenssl s_client -connect {{domain}}:443 -servername {{domain}} -cipher 'aNULL:eNULL:EXPORT:RC4:DES'",
@@ -312,6 +319,13 @@ var en = map[string]Entry{
 	},
 
 	// ---- Transport: HTTP headers ----
+	"transport.http.redirect": {
+		Title:   "HTTP-to-HTTPS redirect and no HSTS over plain HTTP",
+		Why:     "Visitors arriving over plain http:// should be redirected to https:// (RFC 6797 §7.2). At the same time, the Strict-Transport-Security header must never be sent over plain HTTP, where it cannot be trusted and browsers ignore it.",
+		Fix:     "Configure port 80 to return a permanent redirect to the HTTPS URL and ensure Strict-Transport-Security is sent only on HTTPS responses.",
+		Example: "# nginx\nserver {\n    listen 80;\n    return 301 https://$host$request_uri;\n}",
+		Verify:  "curl -sSI http://{{domain}}",
+	},
 	"transport.http.service": {
 		Title:  "HTTPS response of the site",
 		Why:    "Records the response code used to assess the headers. A 5xx error prevents a reliable assessment.",
@@ -320,7 +334,7 @@ var en = map[string]Entry{
 	},
 	"transport.hsts.header": {
 		Title:   "HSTS (Strict-Transport-Security)",
-		Why:     "Once a browser has received the HSTS header (RFC 6797), it always uses HTTPS for this site, which hinders downgrade and interception attacks on later visits. The first visit stays exposed unless the browser already knows the site from a preload list.",
+		Why:     "Once a browser has received the HSTS header (RFC 6797), it uses only HTTPS for this site for the time set in max-age (§6.1.1), which hinders downgrade and interception attacks on later visits. The first visit stays exposed unless the browser already knows the site from a preload list.",
 		Fix:     "Send the header on every HTTPS response. Start with a low value and raise it.",
 		Example: "Strict-Transport-Security: max-age=31536000; includeSubDomains",
 		Verify:  "curl -sSI https://{{domain}} | grep -i strict-transport-security",
@@ -342,7 +356,7 @@ var en = map[string]Entry{
 	},
 	"routing.rpki.roa": {
 		Title:  "RPKI validation of the origin",
-		Why:    "RPKI (RFC 6811) ties a prefix to the AS authorised to announce it. An invalid announcement is dropped by networks that validate, and the lack of a ROA leaves the prefix exposed to route hijacks.",
+		Why:    "RPKI (RFC 6811) ties a prefix to the AS authorised to announce it. Networks that validate routes can be configured to drop an invalid announcement, and the lack of a ROA leaves the prefix exposed to route hijacks.",
 		Fix:    "The fix depends on whoever holds the prefix, normally the network or hosting provider: ask it to create or correct the ROA (right origin AS and maxLength). It cannot be fixed in the domain's DNS.",
 		Verify: "curl -sS 'https://stat.ripe.net/data/rpki-validation/data.json?resource=AS<n>&prefix=<prefix>'",
 	},

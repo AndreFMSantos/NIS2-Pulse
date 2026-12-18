@@ -23,6 +23,12 @@ var (
 	CAANoIodef = def("dns.caa.no_iodef",
 		"no iodef contact: CAs cannot report certificate requests that violate the policy",
 		"não há contacto iodef: as autoridades de certificação não têm para onde avisar de pedidos de certificado que violam a política")
+	CAACriticalUnknown = def("dns.caa.critical_unknown",
+		"a CAA record marks an unknown property tag as critical (%s): CAs MUST NOT issue any certificate for this domain (RFC 8659 §4.1)",
+		"um registo CAA marca uma propriedade desconhecida como crítica (%s): nenhuma autoridade de certificação pode emitir certificados para este domínio (RFC 8659 §4.1)")
+	CAAMalformedIssue = def("dns.caa.malformed_issue",
+		"malformed CAA issue/issuewild value (%s): RFC 8659 §4.2 treats it as authorising no CA",
+		"valor inválido no registo CAA issue/issuewild (%s): a RFC 8659 §4.2 trata-o como se não autorizasse nenhuma autoridade de certificação")
 )
 
 // DNSSEC verdicts.

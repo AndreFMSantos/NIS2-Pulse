@@ -22,3 +22,16 @@ func TestActiveReportDoesNotAttestAnAuthorisation(t *testing.T) {
 		}
 	}
 }
+
+func TestReportNotesClarifyToolDoesNotClassifyVulnerabilities(t *testing.T) {
+	r := twoTLSFindings()
+	for lang, want := range map[catalog.Lang]string{
+		catalog.PT: `não decide se algum deles é uma "vulnerabilidade" no sentido legal`,
+		catalog.EN: `does not decide whether any of them is a "vulnerability" in the legal sense`,
+	} {
+		out := renderIn(t, r, lang)
+		if !strings.Contains(out, want) {
+			t.Errorf("[%s] report notes must contain %q:\n%s", lang, want, out)
+		}
+	}
+}

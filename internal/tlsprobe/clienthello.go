@@ -20,7 +20,8 @@ type Spec struct {
 	Random     [32]byte
 	// SessionID is at most 32 bytes (TLS 1.3 middlebox-compatibility mode uses 32).
 	SessionID []byte
-	// KeyShare is the 32-byte X25519 public key, required for TLS 1.3.
+	// KeyShare is the 32-byte X25519 public key this probe sends for TLS 1.3
+	// (RFC 9846 §9.1: X25519 is a SHOULD, secp256r1 the MUST).
 	KeyShare []byte
 }
 

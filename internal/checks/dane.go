@@ -225,7 +225,7 @@ func aggregateDANE(rs []hostDANE, capped bool) finding.Finding {
 }
 
 // tlsaProblem explains why senders could not use r, or returns "" when it is
-// usable for SMTP (RFC 7672 §3.1; data lengths from RFC 6698 §2.1.3).
+// usable for SMTP (RFC 7672 §3.1; data lengths follow from the matching type of RFC 6698 §2.1.3: 32 octets for SHA-256, 64 for SHA-512).
 func tlsaProblem(r *dns.TLSA) string {
 	switch r.Usage {
 	case 2, 3:

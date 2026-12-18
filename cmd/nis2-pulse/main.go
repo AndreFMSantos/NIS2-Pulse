@@ -241,6 +241,9 @@ func (a *app) scan(args []string) int {
 		return 2
 	}
 
+	if *active {
+		a.warnActive(*lang)
+	}
 	result, err := a.collect(a.context(), scanSettings{
 		target: target, resolver: *resolver, active: *active, timeout: *timeout,
 		noRouting: *noRouting, ehlo: *ehlo, selectors: selectors, subdomains: subs,
@@ -262,6 +265,14 @@ func (a *app) scan(args []string) int {
 		return 1
 	}
 	return 0
+}
+
+func (a *app) warnActive(lang string) {
+	if strings.EqualFold(lang, string(catalog.PT)) {
+		a.printf(a.stderr, "nis2-pulse: --active liga diretamente aos servidores do alvo. Use-o só em sistemas seus ou com o consentimento escrito do respetivo dono (incluindo fornecedores de correio ou alojamento). Não é aconselhamento jurídico; ver \"Legal note\" no README.\n")
+		return
+	}
+	a.printf(a.stderr, "nis2-pulse: --active connects directly to the target's servers. Use it only on systems you own or with the written consent of their owner (including mail or hosting providers). Not legal advice; see \"Legal note\" in the README.\n")
 }
 
 // scanSettings is everything one scan needs, whether it comes from `scan` or `watch`.

@@ -123,6 +123,24 @@ func TestAssessWholeCatalogIsConsistent(t *testing.T) {
 	}
 }
 
+func TestAssessVersionRFC10015(t *testing.T) {
+	for _, name := range []string{
+		"TLS_RSA_WITH_AES_128_GCM_SHA256",
+		"TLS_DH_RSA_WITH_AES_128_GCM_SHA256",
+		"TLS_DHE_RSA_WITH_AES_256_GCM_SHA384",
+	} {
+		a := AssessVersion(VersionTLS12, Suite{Name: name, Rec: 'D'})
+		if a.Level != LevelMedium || !a.MustNotSelect {
+			t.Errorf("%s in TLS 1.2: got Level=%v MustNotSelect=%v, want LevelMedium/true", name, a.Level, a.MustNotSelect)
+		}
+	}
+	// ECDHE is unaffected in TLS 1.2.
+	good := AssessVersion(VersionTLS12, Suite{Name: "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256", Rec: 'Y'})
+	if good.Level != LevelOK || good.MustNotSelect {
+		t.Errorf("ECDHE should remain OK, got %+v", good)
+	}
+}
+
 func TestIsSCSV(t *testing.T) {
 	if s, _ := SuiteByID(0x00FF); !IsSCSV(s) {
 		t.Error("TLS_EMPTY_RENEGOTIATION_INFO_SCSV is a signalling value")

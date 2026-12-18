@@ -46,8 +46,8 @@ var (
 		"the server accepts neither TLS 1.2 nor TLS 1.3",
 		"o servidor não aceita TLS 1.2 nem TLS 1.3")
 	TLSNo13 = def("transport.tls.no_13",
-		"TLS 1.3 (RFC 8446) is not supported: it is faster and removes the legacy options TLS 1.2 still allows",
-		"o TLS 1.3 (RFC 8446) não é suportado: é mais rápido e elimina opções antigas que o TLS 1.2 ainda permite")
+		"TLS 1.3 (RFC 9846) is not supported: it removes the legacy algorithms TLS 1.2 still allows, and all its key exchanges have forward secrecy",
+		"o TLS 1.3 (RFC 9846) não é suportado: elimina os algoritmos antigos que o TLS 1.2 ainda permite, e todas as suas trocas de chaves têm forward secrecy")
 	TLSDiscouraged = def("transport.tls.discouraged",
 		"the IANA TLS registry marks these suites as discouraged; most use a static RSA key exchange, which gives no forward secrecy",
 		"o registo TLS da IANA desaconselha estes conjuntos de cifras; a maioria usa troca de chaves RSA estática, que não dá sigilo futuro (forward secrecy)")
@@ -91,6 +91,15 @@ var (
 	SuiteIDEA = def("transport.suite.idea",
 		"IDEA is obsolete",
 		"o IDEA é obsoleto")
+	SuiteRFC10015RSA = def("transport.suite.rfc10015_rsa",
+		"static RSA key exchange is prohibited in TLS 1.2 (RFC 10015 §4: servers MUST NOT select it)",
+		"a troca de chaves RSA estática é proibida em TLS 1.2 (RFC 10015 §4: os servidores não a podem escolher)")
+	SuiteRFC10015DH = def("transport.suite.rfc10015_dh",
+		"non-ephemeral DH key exchange is prohibited in TLS 1.2 (RFC 10015 §2: servers MUST NOT select it)",
+		"a troca de chaves DH fixa (não efémera) é proibida em TLS 1.2 (RFC 10015 §2: os servidores não a podem escolher)")
+	SuiteRFC10015DHE = def("transport.suite.rfc10015_dhe",
+		"finite-field DHE key exchange is prohibited in TLS 1.2 (RFC 10015 §3: servers MUST NOT select it)",
+		"a troca de chaves DHE de corpo finito é proibida em TLS 1.2 (RFC 10015 §3: os servidores não a podem escolher)")
 )
 
 // Certificates.
@@ -200,6 +209,15 @@ var (
 	HTTPBadCertificate = def("transport.http.bad_certificate",
 		"the certificate of %s is not valid, so the headers could not be read (see the transport.cert findings)",
 		"o certificado de %s não é válido, por isso não foi possível ler os cabeçalhos (ver os resultados transport.cert)")
+	HTTPPort80Closed = def("transport.http.port80_closed",
+		"port 80 of %s is not serving plain HTTP",
+		"a porta 80 de %s não responde em HTTP simples")
+	HTTPHSTSOverHTTP = def("transport.http.hsts_over_http",
+		"the server sent Strict-Transport-Security over plain HTTP: RFC 6797 §7.2 forbids including HSTS on non-secure responses (browsers ignore it, and it indicates misconfiguration)",
+		"o servidor enviou Strict-Transport-Security numa resposta HTTP sem cifra: a RFC 6797 §7.2 proíbe enviar HSTS em transporte não seguro (os browsers ignoram-no)")
+	HTTPNoHTTPSRedirect = def("transport.http.no_https_redirect",
+		"plain HTTP answered HTTP %d without redirecting to https:// (RFC 6797 §7.2 recommends redirecting HTTP requests to HTTPS)",
+		"o acesso em HTTP simples respondeu HTTP %d sem redirecionar para https:// (a RFC 6797 §7.2 recomenda redirecionar pedidos HTTP para HTTPS)")
 
 	HSTSDuplicateDirective = def("transport.hsts.duplicate_directive",
 		"the directive %q appears more than once",

@@ -200,6 +200,46 @@ func TestCAAIssueDetailCoversWildcards(t *testing.T) {
 	}
 }
 
+func TestCAACriticalUnknownAndMalformedIssue(t *testing.T) {
+	t.Run("critical unknown property fails", func(t *testing.T) {
+		f := dnsxtest.New()
+		f.Add(dnsxtest.CAA("example.com", 0, "issue", "letsencrypt.org"))
+		f.Add(dnsxtest.CAA("example.com", 128, "futureprop", "val"))
+		got := get(t, run(t, checks.CAA{}, f, "example.com"), caaIssue)
+		if got.Status != finding.StatusFail || got.Severity != finding.SeverityMedium {
+			t.Fatalf("expected fail/medium for critical unknown CAA property, got %+v", got)
+		}
+	})
+
+	t.Run("non-critical unknown property is ignored when issue is valid", func(t *testing.T) {
+		f := dnsxtest.New()
+		f.Add(dnsxtest.CAA("example.com", 0, "issue", "letsencrypt.org"))
+		f.Add(dnsxtest.CAA("example.com", 0, "futureprop", "val"))
+		got := get(t, run(t, checks.CAA{}, f, "example.com"), caaIssue)
+		if got.Status != finding.StatusPass {
+			t.Fatalf("expected pass, got %+v", got)
+		}
+	})
+
+	t.Run("malformed issue value fails", func(t *testing.T) {
+		f := dnsxtest.New()
+		f.Add(dnsxtest.CAA("example.com", 0, "issue", "not a valid domain!"))
+		got := get(t, run(t, checks.CAA{}, f, "example.com"), caaIssue)
+		if got.Status != finding.StatusFail || got.Severity != finding.SeverityMedium {
+			t.Fatalf("expected fail/medium for malformed CAA issue, got %+v", got)
+		}
+	})
+
+	t.Run("valid issue with parameters passes", func(t *testing.T) {
+		f := dnsxtest.New()
+		f.Add(dnsxtest.CAA("example.com", 0, "issue", "letsencrypt.org; accounturi=https://acme-v02.api.letsencrypt.org/acme/acct/123"))
+		got := get(t, run(t, checks.CAA{}, f, "example.com"), caaIssue)
+		if got.Status != finding.StatusPass {
+			t.Fatalf("expected pass for valid CAA with parameters, got %+v", got)
+		}
+	})
+}
+
 func TestCAAStopsClimbingOnceFound(t *testing.T) {
 	f := dnsxtest.New()
 	f.Add(dnsxtest.CAA("b.example.com", 0, "issue", "letsencrypt.org"))

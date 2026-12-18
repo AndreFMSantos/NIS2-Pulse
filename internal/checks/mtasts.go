@@ -34,6 +34,8 @@ const (
 	// shortMaxAge is the policy lifetime below which downgrade protection is
 	// negligible: senders cache the policy for max_age seconds.
 	shortMaxAge = 24 * 60 * 60
+	// maxAllowedMaxAge is the upper bound in RFC 8461 §3.2 (31557600 seconds).
+	maxAllowedMaxAge = 31557600
 )
 
 // MTASTSRecord checks the _mta-sts TXT record (RFC 8461 §3.1). Reading it is a
@@ -205,7 +207,11 @@ func fetchPolicy(ctx context.Context, c *http.Client, url, domain string) ([]byt
 		return nil, &f
 	}
 	if len(body) > policyMaxBytes {
-		return fail(finding.SeverityHigh, message.MTASTSTooLarge.With(len(body)))
+		// RFC 8461 §3.3 only suggests 64 KiB and lets each sender choose its own limit,
+		// so this is a warning, not a failure. The truncated body is not evaluated.
+		f := fetchFinding(finding.StatusWarn, finding.SeverityMedium, []string{"GET " + url},
+			message.MTASTSTooLarge.With(len(body)))
+		return nil, &f
 	}
 
 	if ct := resp.Header.Get("Content-Type"); !isTextPlain(ct) {
@@ -428,6 +434,11 @@ func maxAgeFinding(p stsPolicy) finding.Finding {
 	f := finding.Finding{ID: idMTASTSMaxAge, Area: finding.AreaEmail, Tier: finding.TierActive,
 		Severity: finding.SeverityLow, Fixer: finding.FixerOrganization,
 		Evidence: []string{"max_age: " + strconv.FormatInt(p.maxAge, 10)}}
+	if p.maxAge > maxAllowedMaxAge {
+		f.Status = finding.StatusFail
+		f.Explain(message.MTASTSMaxAgeTooHigh.With(p.maxAge, maxAllowedMaxAge))
+		return f
+	}
 	if p.maxAge < shortMaxAge {
 		f.Status = finding.StatusWarn
 		f.Explain(message.MTASTSShortMaxAge.With())

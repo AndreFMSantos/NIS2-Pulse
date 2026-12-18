@@ -15,6 +15,19 @@ func TestCatalogStatementsMatchTheirSources(t *testing.T) {
 		lang        catalog.Lang
 		must, never []string
 	}{
+		// Local reader on the reading queue (vault T04), checked by the coordinator on 2026-12-05.
+		{id: "routing.rpki.roa", why: "RFC 6811 2: validation excludes a route only when explicitly configured to", lang: catalog.PT, must: []string{"configuradas"}, never: []string{"é descartado por redes que validam"}},
+		{id: "routing.rpki.roa", why: "RFC 6811 2: validation excludes a route only when explicitly configured to", lang: catalog.EN, must: []string{"configured"}, never: []string{"is dropped by networks that validate"}},
+		{id: "email.dane.tlsa", why: "RFC 7672 2.2: a bogus TLSA makes that server unreachable; mail waits only with no MX left", lang: catalog.PT, must: []string{"inalcançável"}, never: []string{"faz o correio ficar retido."}},
+		{id: "email.dane.tlsa", why: "RFC 7672 2.2: a bogus TLSA makes that server unreachable; mail waits only with no MX left", lang: catalog.EN, must: []string{"unreachable"}, never: []string{"makes mail get held back."}},
+		{id: "transport.hsts.header", why: "RFC 6797 6.1.1: the policy lasts for max-age", lang: catalog.PT, must: []string{"max-age"}, never: []string{"usar sempre HTTPS"}},
+		{id: "transport.hsts.header", why: "RFC 6797 6.1.1: the policy lasts for max-age", lang: catalog.EN, must: []string{"max-age"}, never: []string{"always uses HTTPS"}},
+		{id: "email.mx.profile", why: "RFC 7505 4.2: no null MX on a domain used as a sender", lang: catalog.PT, must: []string{"§4.2"}},
+		{id: "email.mx.profile", why: "RFC 7505 4.2: no null MX on a domain used as a sender", lang: catalog.EN, must: []string{"§4.2"}},
+		{id: "email.dkim.key", why: "RFC 6376 1.2 and 3.6.2.2: responsibility, not origin; several records are undefined", lang: catalog.PT, must: []string{"responsabilidade", "§3.6.2.2"}, never: []string{"provar a origem"}},
+		{id: "email.dkim.key", why: "RFC 6376 1.2 and 3.6.2.2: responsibility, not origin; several records are undefined", lang: catalog.EN, must: []string{"responsibility", "§3.6.2.2"}, never: []string{"prove where they come from"}},
+		{id: "email.tlsrpt.record", why: "RFC 8460 4.2.1: reports count successful sessions too", lang: catalog.PT, must: []string{"falhas incluídas"}},
+		{id: "email.tlsrpt.record", why: "RFC 8460 4.2.1: reports count successful sessions too", lang: catalog.EN, must: []string{"failures included"}},
 		{id: "transport.tls.legacy", why: "SSLv3 was retired by RFC 7568, TLS 1.0 and 1.1 by RFC 8996", lang: catalog.PT, must: []string{"RFC 7568", "RFC 8996"}},
 		{id: "transport.tls.legacy", why: "SSLv3 was retired by RFC 7568, TLS 1.0 and 1.1 by RFC 8996", lang: catalog.EN, must: []string{"RFC 7568", "RFC 8996"}},
 		{id: "transport.hsts.header", why: "RFC 6797 14.6: the first contact stays exposed", lang: catalog.PT, must: []string{"primeira visita"}, never: []string{"interceção na primeira ligação"}},

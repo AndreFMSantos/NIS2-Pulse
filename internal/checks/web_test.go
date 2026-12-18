@@ -3,6 +3,7 @@ package checks_test
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"strings"
 	"syscall"
@@ -323,4 +324,70 @@ func TestWebIsRegisteredAndSkippedWithoutActive(t *testing.T) {
 	if len(fs) != 1 || fs[0].Status != finding.StatusUnknown || !strings.Contains(fs[0].Detail, "--active") {
 		t.Fatalf("got %+v", fs)
 	}
+}
+
+func TestHTTPRedirect(t *testing.T) {
+	run := func(rt roundTripperFunc) finding.Finding {
+		fs := checks.HTTPRedirect{}.Run(context.Background(), engine.Target{Domain: "example.com"}, engine.Deps{
+			HTTP: &http.Client{
+				Transport:     rt,
+				CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+			},
+		})
+		if len(fs) != 1 || fs[0].ID != "transport.http.redirect" {
+			t.Fatalf("unexpected findings: %+v", fs)
+		}
+		return fs[0]
+	}
+
+	t.Run("redirects to https passes", func(t *testing.T) {
+		f := run(func(r *http.Request) (*http.Response, error) {
+			return &http.Response{
+				StatusCode: http.StatusMovedPermanently,
+				Header:     http.Header{"Location": {"https://example.com/"}},
+				Body:       io.NopCloser(strings.NewReader("")),
+			}, nil
+		})
+		if f.Status != finding.StatusPass {
+			t.Fatalf("got %+v, want pass", f)
+		}
+	})
+
+	t.Run("200 OK without redirect warns", func(t *testing.T) {
+		f := run(func(r *http.Request) (*http.Response, error) {
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Header:     http.Header{},
+				Body:       io.NopCloser(strings.NewReader("")),
+			}, nil
+		})
+		if f.Status != finding.StatusWarn || f.Severity != finding.SeverityLow {
+			t.Fatalf("got %+v, want warn/low", f)
+		}
+	})
+
+	t.Run("HSTS sent over plain HTTP fails (RFC 6797 §7.2)", func(t *testing.T) {
+		f := run(func(r *http.Request) (*http.Response, error) {
+			return &http.Response{
+				StatusCode: http.StatusMovedPermanently,
+				Header: http.Header{
+					"Location":                  {"https://example.com/"},
+					"Strict-Transport-Security": {"max-age=31536000"},
+				},
+				Body: io.NopCloser(strings.NewReader("")),
+			}, nil
+		})
+		if f.Status != finding.StatusFail || f.Severity != finding.SeverityLow {
+			t.Fatalf("got %+v, want fail/low", f)
+		}
+	})
+
+	t.Run("port 80 refused is info", func(t *testing.T) {
+		f := run(func(*http.Request) (*http.Response, error) {
+			return nil, syscall.ECONNREFUSED
+		})
+		if f.Status != finding.StatusInfo {
+			t.Fatalf("got %+v, want info", f)
+		}
+	})
 }

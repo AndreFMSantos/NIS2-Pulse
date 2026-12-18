@@ -73,6 +73,11 @@ func TestMTASTSPolicy(t *testing.T) {
 			want: map[string]finding.Status{mtMaxAge: finding.StatusWarn},
 		},
 		{
+			name: "max_age above RFC 8461 maximum fails",
+			body: "version: STSv1\nmode: enforce\nmx: mail.example.com\nmax_age: 31557601\n",
+			want: map[string]finding.Status{mtMaxAge: finding.StatusFail},
+		},
+		{
 			name: "CRLF line endings are accepted",
 			body: "version: STSv1\r\nmode: enforce\r\nmx: mail.example.com\r\nmax_age: 604800\r\n",
 			want: map[string]finding.Status{mtFetch: finding.StatusPass, mtMode: finding.StatusPass},
@@ -191,7 +196,7 @@ func TestMTASTSPolicyHTTPProblems(t *testing.T) {
 		{"policy larger than 64 KiB", func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("Content-Type", "text/plain")
 			_, _ = w.Write([]byte(goodPolicy + strings.Repeat("x-pad: "+strings.Repeat("a", 100)+"\n", 800)))
-		}, finding.StatusFail, "64"},
+		}, finding.StatusWarn, "64"},
 		{"wrong content type is a warning", func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("Content-Type", "text/html")
 			_, _ = w.Write([]byte(goodPolicy))

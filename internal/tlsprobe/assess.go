@@ -43,6 +43,50 @@ type Assessment struct {
 	ForwardSecret bool
 	// AEAD is true for authenticated-encryption modes (GCM, CCM, ChaCha20-Poly1305).
 	AEAD bool
+	// MustNotSelect is true when RFC 10015 forbids servers from selecting the
+	// suite in TLS 1.2 (static RSA, non-ephemeral FFDH, or FFDHE).
+	MustNotSelect bool
+}
+
+// AssessVersion judges a suite for a specific protocol version. In TLS 1.2,
+// RFC 10015 prohibits static RSA, fixed DH and FFDHE (DHE) cipher suites.
+func AssessVersion(version uint16, s Suite) Assessment {
+	a := Assess(s)
+	if version != VersionTLS12 || isTLS13Name(s.Name) {
+		return a
+	}
+	tokens := strings.Split(s.Name, "_")
+	if len(tokens) < 2 || tokens[0] != "TLS" {
+		return a
+	}
+	raiseRFC10015 := func(why message.Msg) {
+		a.MustNotSelect = true
+		a.Reasons = append(a.Reasons, why.String())
+		a.Why = append(a.Why, why)
+		if LevelMedium > a.Level {
+			a.Level = LevelMedium
+		}
+		// Remove pure IANA-discouraged note if a stronger reason now applies.
+		if len(a.Why) > 1 && a.Why[0].String() == message.SuiteIANADiscouraged.With().String() {
+			a.Why = a.Why[1:]
+			a.Reasons = a.Reasons[1:]
+		}
+	}
+	switch tokens[1] {
+	case "RSA":
+		if !strings.Contains(s.Name, "EXPORT") && !strings.Contains(s.Name, "_NULL_") {
+			raiseRFC10015(message.SuiteRFC10015RSA.With())
+		}
+	case "DH":
+		if !strings.Contains(s.Name, "_anon_") && !strings.Contains(s.Name, "EXPORT") {
+			raiseRFC10015(message.SuiteRFC10015DH.With())
+		}
+	case "DHE":
+		if !strings.Contains(s.Name, "EXPORT") {
+			raiseRFC10015(message.SuiteRFC10015DHE.With())
+		}
+	}
+	return a
 }
 
 // Assess judges a suite from its IANA name, taking the worst applicable level.

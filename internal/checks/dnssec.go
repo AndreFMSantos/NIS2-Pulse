@@ -127,8 +127,8 @@ func algName(a uint8) string {
 }
 
 // Values of the IANA "DNS Security Algorithm Numbers" and "Digest Algorithms"
-// registries (RFC 9904, updated by RFC 9905) that must not be used to sign a zone
-// or to delegate to it.
+// registries (recommendation columns from RFC 9904; RFC 9905 updated the SHA-1
+// entries) that must not be used to sign a zone or to delegate to it.
 var (
 	forbiddenSigning = map[uint8]string{
 		1:                    "RSAMD5",

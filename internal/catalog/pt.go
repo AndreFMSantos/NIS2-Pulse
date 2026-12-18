@@ -9,7 +9,7 @@ var pt = map[string]Entry{
 	"email.mx.profile": {
 		Title:   "Perfil de correio (registos MX)",
 		Why:     "Os registos MX dizem quem recebe o email do domínio. Sem registos MX, quem envia tenta entregar no próprio endereço do domínio (registos A ou AAAA). Para dizer que não recebe email usa-se um MX nulo. Mesmo sem receber, o domínio pode continuar a ser usado para enviar ou falsificar email, por isso a avaliação de SPF e DMARC depende deste perfil.",
-		Fix:     "Se o domínio não recebe email, declare um MX nulo (RFC 7505). Se recebe, confirme que os MX apontam para os servidores certos.",
+		Fix:     "Se o domínio não recebe nem envia email, declare um MX nulo (RFC 7505); um domínio usado como endereço de remetente não o deve publicar (RFC 7505 §4.2). Se recebe, confirme que os MX apontam para os servidores certos.",
 		Example: "{{domain}}. IN MX 0 .",
 		Verify:  "dig +short MX {{domain}}",
 	},
@@ -27,6 +27,13 @@ var pt = map[string]Entry{
 		Example: "blog.{{domain}}. IN MX 10 mail.blog.{{domain}}.\nmail.blog.{{domain}}. IN A 192.0.2.25",
 		Verify:  "dig +short MX blog.{{domain}}\ndig +short A mail.blog.{{domain}}",
 	},
+	"email.spf.nullmx": {
+		Title:   "Conflito entre MX nulo e SPF que autoriza envios",
+		Why:     "Um registo MX nulo (MX 0 .) anuncia que o domínio não recebe email, mas o registo SPF autoriza remetentes. A RFC 7505 (§4.2) desaconselha publicar um MX nulo em domínios usados como remetente, porque servidores recetores que validam o endereço de retorno podem rejeitar mensagens de domínios sem MX válido.",
+		Fix:     "Se o domínio envia email (por exemplo através de um fornecedor), remova o MX nulo e publique os registos MX reais. Se não envia email, restrinja o SPF para não autorizar nenhum remetente.",
+		Example: "{{domain}}. IN TXT \"v=spf1 -all\"",
+		Verify:  "dig +short MX {{domain}}\ndig +short TXT {{domain}}",
+	},
 	"email.spf.ip4": {
 		Title:   "Endereços ip4/ip6 do SPF coincidem com o domínio",
 		Why:     "Um endereço do SPF que não é de nenhum servidor do próprio domínio pode estar certo (o correio sai por outro servidor), mas é também o aspeto de um erro: o endereço do servidor web em vez do de correio, ou um IP antigo. Se estiver errado, o correio legítimo falha o SPF.",
@@ -37,13 +44,13 @@ var pt = map[string]Entry{
 	"email.spf.present": {
 		Title:   "Registo SPF existe e é único",
 		Why:     "O SPF (RFC 7208) diz que servidores podem enviar email em nome do domínio. Sem ele, ou com mais de um registo, os recetores não conseguem decidir e é mais fácil falsificar o domínio.",
-		Fix:     "Publique exatamente um registo TXT de SPF e liste nele os remetentes autorizados. Se o domínio não envia email, publique um SPF que proíba todos os remetentes.",
+		Fix:     "Publique exatamente um registo TXT de SPF e liste nele os remetentes autorizados. Se o domínio não envia email, o conselho operacional da RFC 7208 (§10.1.2, não normativo) é um SPF que proíba todos os remetentes.",
 		Example: "; domínio que envia email\n{{domain}}. IN TXT \"v=spf1 include:_spf.o-seu-fornecedor.exemplo -all\"\n; domínio que não envia email\n{{domain}}. IN TXT \"v=spf1 -all\"",
 		Verify:  "dig +short TXT {{domain}}",
 	},
 	"email.spf.policy": {
 		Title:  "Política final do SPF (-all, ~all, ?all)",
-		Why:    "O mecanismo final decide o que fazer com remetentes não listados. -all rejeita, ~all aceita mas marca, ?all e +all não protegem nada.",
+		Why:    "O mecanismo all no fim dá o resultado para os remetentes não listados (RFC 7208 §5.1). -all dá fail, uma declaração clara de que não estão autorizados; ~all dá softfail, uma declaração fraca, com base na qual quem recebe não deve rejeitar só por si (§8.5); ?all, ou a falta de all, dá neutral, que quem recebe tem de tratar como se não houvesse SPF (§8.2); +all autoriza todos. O que quem recebe faz com um fail é política sua (§8.4).",
 		Fix:    "Termine o SPF com -all depois de listar todos os remetentes legítimos. Passe de ~all para -all só depois de ver, nos relatórios DMARC, que nada legítimo falha.",
 		Verify: "dig +short TXT {{domain}} | grep spf1",
 	},
@@ -55,7 +62,7 @@ var pt = map[string]Entry{
 	},
 	"email.dkim.key": {
 		Title:   "Chave DKIM publicada e utilizável",
-		Why:     "O DKIM (RFC 6376) assina as mensagens para provar a origem. Um registo ausente, duplicado, sem chave pública (p= vazio, chave revogada) ou em modo de teste (t=y) não protege.",
+		Why:     "O DKIM (RFC 6376) assina as mensagens para que um domínio assuma a responsabilidade por elas (§1.2). Um registo ausente, sem chave pública (p= vazio, chave revogada) ou em modo de teste (t=y) não protege; vários registos no mesmo seletor dão resultados indefinidos (§3.6.2.2).",
 		Fix:     "Publique a chave no seletor que o seu fornecedor de email indica, com o seletor e a chave pública exatos que ele fornece.",
 		Example: "<seletor>._domainkey.{{domain}}. IN TXT \"v=DKIM1; k=rsa; p=<chave pública>\"",
 		Verify:  "# O seletor está no campo s= do cabeçalho DKIM-Signature de uma mensagem enviada\ndig +short TXT <seletor>._domainkey.{{domain}}",
@@ -69,13 +76,13 @@ var pt = map[string]Entry{
 	"email.dmarc.present": {
 		Title:   "Registo DMARC existe",
 		Why:     "O DMARC (RFC 9989) liga SPF e DKIM ao endereço From visível e diz aos recetores o que fazer quando falham. Sem ele não há política contra a falsificação do domínio.",
-		Fix:     "Comece por uma política de observação com relatórios, corrija os remetentes legítimos que falham e suba para quarantine e depois reject. Se o domínio não envia email, publique logo a política reject.",
+		Fix:     "Comece por uma política de observação com relatórios, corrija os remetentes legítimos que falham e suba para quarantine e depois reject. Se o domínio não envia email, a prática comum é publicar logo a política reject (a RFC 9989 não o exige).",
 		Example: "; ponto de partida\n_dmarc.{{domain}}. IN TXT \"v=DMARC1; p=none; rua=mailto:dmarc@{{domain}}\"\n; domínio que não envia email\n_dmarc.{{domain}}. IN TXT \"v=DMARC1; p=reject\"",
 		Verify:  "dig +short TXT _dmarc.{{domain}}",
 	},
 	"email.dmarc.policy": {
 		Title:  "Política DMARC ativa (quarantine ou reject)",
-		Why:    "Com p=none o DMARC só observa: mensagens falsificadas continuam a ser entregues. Só quarantine e reject protegem.",
+		Why:    "Com p=none o dono do domínio não pede nenhuma ação a quem recebe o email que falha o DMARC (RFC 9989, secção 4.7): o DMARC só observa, e o destino das mensagens falsificadas depende dos filtros de cada recetor. Só quarantine e reject pedem que se aja.",
 		Fix:    "Analise os relatórios agregados, corrija os remetentes legítimos que falham e suba para p=quarantine e depois p=reject.",
 		Verify: "dig +short TXT _dmarc.{{domain}}",
 	},
@@ -126,14 +133,14 @@ var pt = map[string]Entry{
 	},
 	"email.tlsrpt.record": {
 		Title:   "Relatórios TLS (TLS-RPT)",
-		Why:     "O TLS-RPT (RFC 8460) faz os outros servidores enviarem relatórios de falhas de TLS. É a forma de ver problemas de MTA-STS e DANE antes de passar a enforce.",
+		Why:     "O TLS-RPT (RFC 8460) faz os servidores que lhe enviam email mandarem relatórios das ligações TLS ao seu domínio, falhas incluídas. É a forma de ver problemas de MTA-STS e DANE antes de passar a enforce.",
 		Fix:     "Publique o registo com um endereço que alguém leia.",
 		Example: "_smtp._tls.{{domain}}. IN TXT \"v=TLSRPTv1; rua=mailto:tlsrpt@{{domain}}\"",
 		Verify:  "dig +short TXT _smtp._tls.{{domain}}",
 	},
 	"email.dane.tlsa": {
 		Title:   "Registos DANE/TLSA dos servidores MX",
-		Why:     "O DANE (RFC 7672) fixa no DNS o certificado de cada servidor de correio, protegido por DNSSEC. É opcional, mas dá proteção forte. Um TLSA numa zona sem DNSSEC é ignorado pelos remetentes e um TLSA com assinatura inválida faz o correio ficar retido.",
+		Why:     "O DANE (RFC 7672) fixa no DNS o certificado de cada servidor de correio, protegido por DNSSEC. É opcional, mas dá proteção forte. Um TLSA numa zona sem DNSSEC é ignorado pelos remetentes e um TLSA com assinatura inválida leva os remetentes a tratar esse servidor como inalcançável e a não entregar por ele, pelo que o correio fica retido quando não sobra outro MX (§2.2).",
 		Fix:     "Assine a zona com DNSSEC e publique um registo TLSA por cada servidor MX. Antes de trocar o certificado, publique o novo TLSA ao lado do antigo e espere o TTL.",
 		Example: "_25._tcp.<servidor-mx>. IN TLSA 3 1 1 <hash SHA-256 da chave pública>",
 		Verify:  "dig +dnssec +short TLSA _25._tcp.<servidor-mx>",
@@ -232,7 +239,7 @@ var pt = map[string]Entry{
 	},
 	"transport.tls.weakciphers": {
 		Title:   "Suites de cifras fracas ou partidas",
-		Why:     "As suites NULL, EXPORT, anónimas, RC4 e DES não dão proteção real e aparecem como falha; o mesmo acontece com RC2 e MD5. O 3DES e o IDEA são fracos, mas menos graves: aparecem como aviso. Para o 3DES, o RFC 9325 diz que não se deve usar, porque vale menos de 128 bits de segurança. A gravidade segue a pior suite aceite.",
+		Why:     "As suites NULL, EXPORT, anónimas, RC4 e DES não dão proteção real e aparecem como falha; o mesmo acontece com RC2, MD5 e, em TLS 1.2, as trocas de chaves RSA estática, DH fixo e DHE (proibidas pela RFC 10015). O 3DES e o IDEA são fracos, mas menos graves: aparecem como aviso (exceto quando combinados com RSA/DH/DHE em TLS 1.2). A gravidade segue a pior suite aceite.",
 		Fix:     "Restrinja a lista de suites às recomendadas (AEAD com ECDHE).",
 		Example: "# nginx\nssl_ciphers ECDHE+AESGCM:ECDHE+CHACHA20;\nssl_prefer_server_ciphers off;",
 		Verify:  "# Deve falhar\nopenssl s_client -connect {{domain}}:443 -servername {{domain}} -cipher 'aNULL:eNULL:EXPORT:RC4:DES'",
@@ -313,6 +320,13 @@ var pt = map[string]Entry{
 	},
 
 	// ---- Transporte: cabeçalhos HTTP ----
+	"transport.http.redirect": {
+		Title:   "Redirecionamento HTTP para HTTPS e ausência de HSTS em HTTP",
+		Why:     "Quem acede por http:// sem escrever https:// deve ser redirecionado para https:// (RFC 6797 §7.2). Ao mesmo tempo, o cabeçalho Strict-Transport-Security nunca deve ser enviado em respostas HTTP sem cifra, porque um atacante pode manipulá-lo e os browsers ignoram-no.",
+		Fix:     "Configure a porta 80 para responder com redirecionamento permanente para o endereço HTTPS e garanta que o cabeçalho Strict-Transport-Security só é enviado nas respostas HTTPS.",
+		Example: "# nginx\nserver {\n    listen 80;\n    return 301 https://$host$request_uri;\n}",
+		Verify:  "curl -sSI http://{{domain}}",
+	},
 	"transport.http.service": {
 		Title:  "Resposta HTTPS do site",
 		Why:    "Regista o código de resposta usado para avaliar os cabeçalhos. Um erro 5xx impede uma avaliação fiável.",
@@ -321,7 +335,7 @@ var pt = map[string]Entry{
 	},
 	"transport.hsts.header": {
 		Title:   "HSTS (Strict-Transport-Security)",
-		Why:     "Depois de receber o cabeçalho HSTS (RFC 6797), o browser passa a usar sempre HTTPS neste site, o que dificulta ataques de downgrade e de interceção nas visitas seguintes. A primeira visita continua exposta, a não ser que o browser já conheça o site por uma lista pré-carregada.",
+		Why:     "Depois de receber o cabeçalho HSTS (RFC 6797), o browser passa a usar só HTTPS neste site durante o tempo indicado em max-age (§6.1.1), o que dificulta ataques de downgrade e de interceção nas visitas seguintes. A primeira visita continua exposta, a não ser que o browser já conheça o site por uma lista pré-carregada.",
 		Fix:     "Envie o cabeçalho em todas as respostas HTTPS. Comece com um valor baixo e suba.",
 		Example: "Strict-Transport-Security: max-age=31536000; includeSubDomains",
 		Verify:  "curl -sSI https://{{domain}} | grep -i strict-transport-security",
@@ -343,7 +357,7 @@ var pt = map[string]Entry{
 	},
 	"routing.rpki.roa": {
 		Title:  "Validação RPKI da origem",
-		Why:    "O RPKI (RFC 6811) liga um prefixo ao AS autorizado a anunciá-lo. Um anúncio inválido é descartado por redes que validam, e a falta de ROA deixa o prefixo exposto a desvios de rota (route hijack).",
+		Why:    "O RPKI (RFC 6811) liga um prefixo ao AS autorizado a anunciá-lo. As redes que validam rotas podem ser configuradas para descartar um anúncio inválido, e a falta de ROA deixa o prefixo exposto a desvios de rota (route hijack).",
 		Fix:    "A correção depende de quem detém o prefixo, normalmente o fornecedor de rede ou de alojamento: peça-lhe para criar ou corrigir o ROA (AS de origem e maxLength certos). Não se corrige no DNS do domínio.",
 		Verify: "curl -sS 'https://stat.ripe.net/data/rpki-validation/data.json?resource=AS<n>&prefix=<prefixo>'",
 	},

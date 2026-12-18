@@ -17,17 +17,18 @@ const idMXProfile = "email.mx.profile"
 // records say. Receiving is not sending: a domain without MX may still send,
 // so the profile only softens how a MISSING SPF or DMARC record is judged.
 type mailProfile struct {
-	known  bool     // the MX lookup succeeded
-	hosts  []string // MX host names, lowercase, no trailing dot
-	nullMX bool     // an explicit null MX (RFC 7505): "this domain receives no mail"
-	err    error
+	known       bool     // the MX lookup succeeded
+	hosts       []string // MX host names, lowercase, no trailing dot
+	nullMX      bool     // an explicit null MX (RFC 7505): "this domain receives no mail"
+	nullMXMixed bool     // a null MX "." published alongside real MX hosts (forbidden by RFC 7505 §3)
+	err         error
 }
 
 // detectMail looks up the MX records of domain. A failed lookup leaves the
 // profile unknown, and callers then keep their strict verdict.
 func detectMail(ctx context.Context, r dnsx.Resolver, domain string) mailProfile {
-	hosts, nullMX, err := lookupMX(ctx, r, domain)
-	return mailProfile{known: err == nil, hosts: hosts, nullMX: nullMX, err: err}
+	hosts, nullMX, nullMXMixed, err := lookupMXDetail(ctx, r, domain)
+	return mailProfile{known: err == nil, hosts: hosts, nullMX: nullMX, nullMXMixed: nullMXMixed, err: err}
 }
 
 // noMail reports that the domain is known not to receive email: either it
@@ -55,6 +56,13 @@ func (MX) Run(ctx context.Context, t engine.Target, d engine.Deps) []finding.Fin
 	switch {
 	case !m.known:
 		return []finding.Finding{finding.Unknown(idMXProfile, finding.AreaEmail, finding.TierPassive, message.FromError(m.err))}
+	case m.nullMXMixed:
+		hosts := append([]string(nil), m.hosts...)
+		sort.Strings(hosts)
+		f.Status, f.Severity = finding.StatusFail, finding.SeverityMedium
+		f.Evidence = append([]string{"."}, hosts...)
+		f.Explain(message.MXNullMixed.With())
+		return []finding.Finding{f, mxResolvesFinding(ctx, d.DNS, hosts)}
 	case len(m.hosts) > 0:
 		hosts := append([]string(nil), m.hosts...)
 		sort.Strings(hosts)

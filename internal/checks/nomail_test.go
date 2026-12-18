@@ -112,10 +112,10 @@ func TestMXProfile(t *testing.T) {
 	}{
 		{"receives mail", func(f *dnsxtest.Fake) { withMail(f, "example.com") }, finding.StatusInfo, "mail.example.com"},
 		{"explicit null MX", func(f *dnsxtest.Fake) { f.Add(dnsxtest.MX("example.com", 0, ".")) }, finding.StatusPass, "null MX"},
-		{"null MX mixed with real hosts: the hosts win (RFC 7505 requires it to be the only MX)", func(f *dnsxtest.Fake) {
+		{"null MX mixed with real hosts fails (RFC 7505 §3 forbids publishing both)", func(f *dnsxtest.Fake) {
 			f.Add(dnsxtest.MX("example.com", 0, "."))
 			withMail(f, "example.com")
-		}, finding.StatusInfo, "mail.example.com"},
+		}, finding.StatusFail, "mail.example.com"},
 		{"no MX: falls back to the A record", func(f *dnsxtest.Fake) {}, finding.StatusWarn, "null MX"},
 		{"lookup fails", func(f *dnsxtest.Fake) { f.SetError("example.com", dns.TypeMX, errors.New("timeout")) }, finding.StatusUnknown, "timeout"},
 		{"SERVFAIL", func(f *dnsxtest.Fake) { f.SetRcode("example.com", dns.TypeMX, dns.RcodeServerFailure) }, finding.StatusUnknown, "rcode"},
@@ -146,5 +146,26 @@ func TestMXProfileListsHostsInPreferenceFreeSortedForm(t *testing.T) {
 
 	if len(got.Evidence) != 2 || got.Evidence[0] != "a.example.com" || got.Evidence[1] != "b.example.com" {
 		t.Fatalf("evidence should list normalised host names in a stable order, got %v", got.Evidence)
+	}
+}
+
+func TestNullMXWithSendingSPFWarns(t *testing.T) {
+	f := dnsxtest.New()
+	f.Add(dnsxtest.MX("example.com", 0, "."))
+	f.Add(dnsxtest.TXT("example.com", "v=spf1 ip4:192.0.2.10 -all"))
+
+	got := get(t, run(t, checks.SPF{}, f, "example.com"), "email.spf.nullmx")
+	if got.Status != finding.StatusWarn || got.Severity != finding.SeverityLow {
+		t.Fatalf("expected warn/low for null MX + sending SPF, got %+v", got)
+	}
+
+	// A non-sending domain (v=spf1 -all) with a null MX must not warn.
+	f2 := dnsxtest.New()
+	f2.Add(dnsxtest.MX("example.com", 0, "."))
+	f2.Add(dnsxtest.TXT("example.com", "v=spf1 -all"))
+	for _, res := range run(t, checks.SPF{}, f2, "example.com") {
+		if res.ID == "email.spf.nullmx" {
+			t.Fatalf("unexpected email.spf.nullmx for v=spf1 -all: %+v", res)
+		}
 	}
 }

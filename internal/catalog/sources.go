@@ -26,7 +26,7 @@ type Source struct {
 // SourcesCheckedAt is the day the legal and guidance quotes were last checked against the
 // official documents (vault script verify-catalog-sources.mjs, and `make check-sources` for the
 // RFCs). Update it every time that check is repeated: reports print it and warn when it is old.
-var SourcesCheckedAt = time.Date(2026, 11, 11, 0, 0, 0, 0, time.UTC)
+var SourcesCheckedAt = time.Date(2026, 12, 11, 0, 0, 0, 0, time.UTC)
 
 // Label returns the reference as shown in a report in lang.
 func (s Source) Label(lang Lang) string {
@@ -44,8 +44,10 @@ var sources = map[string][]Source{
 		{Ref: "RFC 8659 §4.4", URL: "https://www.rfc-editor.org/rfc/rfc8659#section-4.4", Quote: "The iodef Property specifies a means of reporting certificate issue requests"},
 	},
 	"dns.caa.issue": {
-		{Ref: "RFC 8659 §3", URL: "https://www.rfc-editor.org/rfc/rfc8659#section-3", Quote: "CAA does not restrict issuance"},
+		{Ref: "RFC 8659 §3", URL: "https://www.rfc-editor.org/rfc/rfc8659#section-3", Quote: "If the Relevant RRset for an FQDN or Wildcard Domain Name contains no Property Tags that restrict issuance (for instance, if it contains only iodef Property Tags or only Property Tags unrecognized by the CA), CAA does not restrict issuance."},
+		{Ref: "RFC 8659 §4.1", URL: "https://www.rfc-editor.org/rfc/rfc8659#section-4.1", Quote: "A CA MUST NOT issue certificates for any FQDN if the Relevant RRset for that FQDN contains a CAA critical Property for an unknown or unsupported Property Tag"},
 		{Ref: "RFC 8659 §4.2", URL: "https://www.rfc-editor.org/rfc/rfc8659#section-4.2", Quote: "nocerts.example.com CAA 0 issue \";\""},
+		{Ref: "RFC 8659 §4.2", URL: "https://www.rfc-editor.org/rfc/rfc8659#section-4.2", Quote: "An issue Property Tag where the issue-value does not match the ABNF grammar MUST be treated the same as one specifying an empty issuer-domain-name."},
 		{Ref: "RFC 8659 §4.3", URL: "https://www.rfc-editor.org/rfc/rfc8659#section-4.3", Quote: "each issuewild Property takes precedence over each issue Property"},
 	},
 	"dns.caa.present": {
@@ -65,6 +67,7 @@ var sources = map[string][]Source{
 	},
 	"email.dane.match": {
 		{Ref: "RFC 7672 §3.1.1", URL: "https://www.rfc-editor.org/rfc/rfc7672#section-3.1.1", Quote: "Authentication via certificate usage DANE-EE(3) TLSA records involves simply checking that the server's leaf certificate matches the TLSA record"},
+		{Ref: "RFC 7672 §2.2", URL: "https://www.rfc-editor.org/rfc/rfc7672#section-2.2", Quote: "DNSSEC-validated TLSA records MUST NOT be published for servers that do not support TLS."},
 	},
 	"email.dane.params": {
 		{Ref: "RFC 7672 §3.1", URL: "https://www.rfc-editor.org/rfc/rfc7672#section-3.1", Quote: "we RECOMMEND the use of \"DANE-EE(3) SPKI(1) SHA2-256(1)\""},
@@ -98,6 +101,7 @@ var sources = map[string][]Source{
 	},
 	"email.mtasts.maxage": {
 		{Ref: "RFC 8461 §3.2", URL: "https://www.rfc-editor.org/rfc/rfc8461#section-3.2", Quote: "it is expected that this value typically be in the range of weeks or greater"},
+		{Ref: "RFC 8461 §3.2", URL: "https://www.rfc-editor.org/rfc/rfc8461#section-3.2", Quote: "maximum value of 31557600"},
 	},
 	"email.mtasts.mode": {
 		{Ref: "RFC 8461 §5", URL: "https://www.rfc-editor.org/rfc/rfc8461#section-5", Quote: "In this mode, Sending MTAs MUST NOT deliver the message to hosts that fail MX matching or certificate validation or that do not support STARTTLS"},
@@ -110,7 +114,11 @@ var sources = map[string][]Source{
 	},
 	"email.mx.profile": {
 		{Ref: "RFC 7505", URL: "https://www.rfc-editor.org/rfc/rfc7505", Quote: "formalizes the existing mechanism by which a domain announces that it accepts no mail"},
+		{Ref: "RFC 7505 §3", URL: "https://www.rfc-editor.org/rfc/rfc7505#section-3", Quote: "A domain that advertises a null MX MUST NOT advertise any other MX RR."},
 		{Ref: "RFC 5321 §5.1", URL: "https://www.rfc-editor.org/rfc/rfc5321#section-5.1", Quote: "treated as if it was associated with an implicit MX RR, with a preference of 0"},
+	},
+	"email.spf.nullmx": {
+		{Ref: "RFC 7505 §4.2", URL: "https://www.rfc-editor.org/rfc/rfc7505#section-4.2", Quote: "mail systems SHOULD NOT publish a null MX record for domains that they use in RFC5321.MailFrom or RFC5322.From addresses"},
 	},
 	"email.mx.resolves": {
 		{Ref: "RFC 2181 §10.3", URL: "https://www.rfc-editor.org/rfc/rfc2181#section-10.3", Quote: "This domain name must have as its value one or more address records."},
@@ -165,6 +173,9 @@ var sources = map[string][]Source{
 	"transport.cert.validity": {
 		{Ref: "RFC 5280 §6.1.3", URL: "https://www.rfc-editor.org/rfc/rfc5280#section-6.1.3", Quote: "The certificate validity period includes the current time"},
 	},
+	"transport.http.redirect": {
+		{Ref: "RFC 6797 §7.2", URL: "https://www.rfc-editor.org/rfc/rfc6797#section-7.2", Quote: "An HSTS Host MUST NOT include the STS header field in HTTP responses conveyed over non-secure transport."},
+	},
 	"transport.hsts.header": {
 		{Ref: "RFC 6797 §6.1.1", URL: "https://www.rfc-editor.org/rfc/rfc6797#section-6.1.1", Quote: "The REQUIRED \"max-age\" directive specifies the number of seconds"},
 	},
@@ -185,14 +196,17 @@ var sources = map[string][]Source{
 		{Ref: "RFC 9325 §4.1", URL: "https://www.rfc-editor.org/rfc/rfc9325#section-4.1", Quote: "MUST NOT negotiate the cipher suites with NULL encryption"},
 		{Ref: "RFC 9325 §4.1", URL: "https://www.rfc-editor.org/rfc/rfc9325#section-4.1", Quote: "MUST NOT negotiate cipher suites offering less than 112 bits of security"},
 		{Ref: "RFC 9325 §4.1", URL: "https://www.rfc-editor.org/rfc/rfc9325#section-4.1", Quote: "SHOULD NOT negotiate cipher suites that use algorithms offering less than 128 bits of security"},
+		{Ref: "RFC 10015 §2", URL: "https://www.rfc-editor.org/rfc/rfc10015#section-2", Quote: "Clients MUST NOT offer and servers MUST NOT select non-ephemeral FFDH cipher suites in (D)TLS 1.2 connections."},
+		{Ref: "RFC 10015 §3", URL: "https://www.rfc-editor.org/rfc/rfc10015#section-3", Quote: "Clients MUST NOT offer and servers MUST NOT select FFDHE cipher suites in (D)TLS 1.2 connections."},
+		{Ref: "RFC 10015 §4", URL: "https://www.rfc-editor.org/rfc/rfc10015#section-4", Quote: "Clients MUST NOT offer and servers MUST NOT select RSA cipher suites in (D)TLS 1.2 connections."},
 	},
 }
 
 // Manual sources: not RFCs, checked by hand against the vault library copies.
 var (
 	srcIANASuites = Source{Ref: "IANA, TLS Cipher Suites (coluna Recommended)", RefEN: "IANA, TLS Cipher Suites (Recommended column)", URL: "https://www.iana.org/assignments/tls-parameters/tls-parameters.xhtml", Manual: true}
-	srcMozillaKey = Source{Ref: "Mozilla Server Side TLS 6.0, perfil intermediate, campo rsa_key_size = 2048", RefEN: "Mozilla Server Side TLS 6.0, intermediate profile, field rsa_key_size = 2048", URL: "https://ssl-config.mozilla.org/guidelines/latest.json", Manual: true}
-	srcMozillaSig = Source{Ref: "Mozilla Server Side TLS 6.0, perfil intermediate, campo certificate_signatures (sha256WithRSAEncryption, ecdsa-with-SHA256 ou superior)", RefEN: "Mozilla Server Side TLS 6.0, intermediate profile, field certificate_signatures (sha256WithRSAEncryption, ecdsa-with-SHA256 or higher)", URL: "https://ssl-config.mozilla.org/guidelines/latest.json", Manual: true}
+	srcMozillaKey = Source{Ref: "Mozilla Server Side TLS 6.0, perfil intermediate, campo rsa_key_size = 2048", RefEN: "Mozilla Server Side TLS 6.0, intermediate profile, field rsa_key_size = 2048", URL: "https://ssl-config.mozilla.org/guidelines/6.0.json", Manual: true}
+	srcMozillaSig = Source{Ref: "Mozilla Server Side TLS 6.0, perfil intermediate, campo certificate_signatures (sha256WithRSAEncryption, ecdsa-with-SHA256 ou superior)", RefEN: "Mozilla Server Side TLS 6.0, intermediate profile, field certificate_signatures (sha256WithRSAEncryption, ecdsa-with-SHA256 or higher)", URL: "https://ssl-config.mozilla.org/guidelines/6.0.json", Manual: true}
 	srcCABFLife   = Source{
 		Ref: "CA/Browser Forum, Baseline Requirements, 6.3.2", RefEN: "CA/Browser Forum, Baseline Requirements, 6.3.2",
 		URL:    "https://cabforum.org/working-groups/server/baseline-requirements/requirements/",

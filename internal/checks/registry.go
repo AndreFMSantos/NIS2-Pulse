@@ -29,6 +29,7 @@ func Default(o Options) []engine.Check {
 		TLS{},
 		Cert{},
 		Web{},
+		HTTPRedirect{},
 		DNSSEC{},
 		CAA{},
 		Routing{},

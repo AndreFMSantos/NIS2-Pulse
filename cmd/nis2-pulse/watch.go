@@ -157,6 +157,9 @@ func (a *app) watch(args []string) int {
 	if n == nil {
 		a.printf(a.stderr, "nis2-pulse: no ntfy URL configured (%s or --ntfy-url-file): changes are only printed\n", urlEnv)
 	}
+	if *active {
+		a.warnActive(*lang)
+	}
 
 	dir := *stateDir
 	if dir == "" {

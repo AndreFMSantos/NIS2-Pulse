@@ -49,6 +49,7 @@ type ui struct {
 	unknown, allDecided, noDetail                            string
 	notes                                                    string
 	noteScope, notePassive, noteActive, noteRIPE, noteQuotes string
+	noteVulnerability                                        string
 	noteChecked, noteStale                                   string
 	noteNoProfile, noteProfile                               string
 	profileEEI, profilePublic, profileReg, profileNoReg      string
@@ -94,6 +95,7 @@ var uiTexts = map[catalog.Lang]ui{
 		noDetail:             "sem detalhe",
 		notes:                "Notas e limites",
 		noteScope:            "- Só foi observado o que é público ou o que o domínio responde a pedidos normais. Não houve varrimento de portas nem qualquer tentativa de explorar falhas.",
+		noteVulnerability:    `- Os resultados descrevem configuração pública. A ferramenta não decide se algum deles é uma "vulnerabilidade" no sentido legal (art. 2.º, al. h), da Lei 109/2009); ver a nota legal no README.`,
 		noteActive:           "- Neste relatório correram verificações **ativas**: ligações diretas aos servidores indicados pelo DNS do domínio. A ferramenta não verifica se quem as pediu tinha autorização do titular.",
 		notePassive:          "- Foi usado o modo **passivo**: verificações que dependem de ligações aos servidores (TLS, certificados, cabeçalhos HTTP, STARTTLS, política MTA-STS) não correram e aparecem como «sem veredito».",
 		noteRIPE:             "- A verificação de encaminhamento consulta o RIPEstat (RIPE NCC), um terceiro, que fica a saber os endereços públicos do domínio; `--no-routing` evita-o.",
@@ -164,6 +166,7 @@ var uiTexts = map[catalog.Lang]ui{
 		noDetail:             "no detail",
 		notes:                "Notes and limits",
 		noteScope:            "- Only what is public, or what the domain answers to ordinary requests, was observed. No port scanning was done and no attempt was made to exploit any flaw.",
+		noteVulnerability:    `- Findings describe public configuration. The tool does not decide whether any of them is a "vulnerability" in the legal sense (art. 2(h) of Law 109/2009); see the Legal note in the README.`,
 		noteActive:           "- **Active** checks ran in this report: direct connections to the servers named by the domain's DNS. The tool does not check whether whoever asked for them had the holder's authorisation.",
 		notePassive:          "- **Passive** mode was used: checks that need connections to the servers (TLS, certificates, HTTP headers, STARTTLS, MTA-STS policy) did not run and appear as \"no verdict\".",
 		noteRIPE:             "- The routing check queries RIPEstat (RIPE NCC), a third party, which learns the public addresses of the domain; `--no-routing` avoids it.",
@@ -325,7 +328,7 @@ func render(b *bytes.Buffer, r Result, lang catalog.Lang, u ui) {
 	} else {
 		p("%s\n", u.notePassive)
 	}
-	p("%s\n%s\n%s\n%s\n", u.noteRIPE, u.noteQuotes, u.noteDeferred, u.noteCoverage)
+	p("%s\n%s\n%s\n%s\n%s\n", u.noteRIPE, u.noteVulnerability, u.noteQuotes, u.noteDeferred, u.noteCoverage)
 	p("%s\n", u.notePlain)
 	p(u.noteChecked+"\n", catalog.SourcesCheckedAt.Format("2006-01-02"))
 	if profile.IsZero() {

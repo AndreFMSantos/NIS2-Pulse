@@ -146,16 +146,24 @@ func TestAssessTLSReport(t *testing.T) {
 		},
 		{
 			// RFC 9325 section 4.1: below 128 bits is SHOULD NOT; only below 112 is MUST NOT.
-			name:     "3DES alone is a medium warning",
-			accepted: map[uint16][]uint16{v12: ids(t, gcmECDHE, rsa3DES)},
+			name:     "ECDHE 3DES alone is a medium warning",
+			accepted: map[uint16][]uint16{v12: ids(t, gcmECDHE, "TLS_ECDHE_RSA_WITH_3DES_EDE_CBC_SHA")},
 			want:     map[string]finding.Status{tlsWeak: finding.StatusWarn},
 			severity: map[string]finding.Severity{tlsWeak: finding.SeverityMedium},
 		},
 		{
-			name:     "static RSA key exchange: discouraged by IANA, not broken, and no forward secrecy",
+			// RFC 10015 §4: servers MUST NOT select static RSA in TLS 1.2.
+			name:     "static RSA key exchange in TLS 1.2 is a medium failure (RFC 10015)",
 			accepted: map[uint16][]uint16{v12: ids(t, gcmECDHE, cbcECDHE, staticGCM)},
-			want:     map[string]finding.Status{tlsWeak: finding.StatusPass, tlsDiscour: finding.StatusWarn, tlsFS: finding.StatusWarn},
-			severity: map[string]finding.Severity{tlsDiscour: finding.SeverityLow, tlsFS: finding.SeverityLow},
+			want:     map[string]finding.Status{tlsWeak: finding.StatusFail, tlsDiscour: finding.StatusPass, tlsFS: finding.StatusWarn},
+			severity: map[string]finding.Severity{tlsWeak: finding.SeverityMedium, tlsFS: finding.SeverityLow},
+		},
+		{
+			// RFC 10015 §2 and §3: servers MUST NOT select fixed DH or FFDHE in TLS 1.2.
+			name:     "fixed DH and DHE in TLS 1.2 are medium failures (RFC 10015)",
+			accepted: map[uint16][]uint16{v12: ids(t, gcmECDHE, "TLS_DH_RSA_WITH_AES_128_GCM_SHA256", "TLS_DHE_RSA_WITH_AES_256_GCM_SHA384")},
+			want:     map[string]finding.Status{tlsWeak: finding.StatusFail},
+			severity: map[string]finding.Severity{tlsWeak: finding.SeverityMedium},
 		},
 		{
 			name:     "a weak suite is reported once, as weak, not again as merely discouraged",

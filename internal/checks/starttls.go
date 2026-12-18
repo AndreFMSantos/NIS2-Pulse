@@ -437,9 +437,9 @@ func cipherName(id uint16) string {
 // whether the certificate presented matches one of them. It returns nil when
 // no host has both usable authenticated records and an inspected certificate.
 func daneMatchFinding(ps []hostProbe) *finding.Finding {
-	var ev, bad []string
+	var ev, bad, noTLS []string
 	for _, p := range ps {
-		if p.dane.state != daneAuthenticated || p.res == nil {
+		if p.dane.state != daneAuthenticated {
 			continue
 		}
 		var usable []*dns.TLSA
@@ -449,6 +449,14 @@ func daneMatchFinding(ps []hostProbe) *finding.Finding {
 			}
 		}
 		if len(usable) == 0 {
+			continue
+		}
+		if p.outcome == outNoTLS || p.outcome == outRefused {
+			ev = append(ev, fmt.Sprintf("%s: publishes %d TLSA record(s) but does not offer STARTTLS", p.host, len(usable)))
+			noTLS = append(noTLS, p.host)
+			continue
+		}
+		if p.res == nil {
 			continue
 		}
 		matched := false
@@ -467,17 +475,24 @@ func daneMatchFinding(ps []hostProbe) *finding.Finding {
 	if len(ev) == 0 {
 		return nil
 	}
-	if len(bad) == 0 {
+	if len(bad) == 0 && len(noTLS) == 0 {
 		f := stFinding(idDANEMatch, finding.StatusPass, finding.SeverityHigh, ev, message.Msg{})
 		return &f
 	}
-	f := stFinding(idDANEMatch, finding.StatusFail, finding.SeverityHigh, ev,
-		message.DANEMismatch.With(strings.Join(bad, ", ")))
+	var reasons message.List
+	if len(bad) > 0 {
+		reasons = append(reasons, message.DANEMismatch.With(strings.Join(bad, ", ")))
+	}
+	if len(noTLS) > 0 {
+		reasons = append(reasons, message.DANENoSTARTTLS.With(strings.Join(noTLS, ", ")))
+	}
+	f := stFinding(idDANEMatch, finding.StatusFail, finding.SeverityHigh, ev, reasons.Msg())
 	return &f
 }
 
 // tlsaMatches implements the matching of RFC 6698 §2.1 for the two usages that
-// SMTP uses (RFC 7672 §3.1): DANE-EE (3) pins the end-entity certificate and
+// SMTP uses (RFC 7672 §3.1): DANE-EE (3) pins the end-entity certificate (or, with
+// selector 1, only its public key) and
 // ignores names and dates; DANE-TA (2) pins a certificate of the presented
 // chain that really signed the certificates below it, and still needs the
 // host name to match.

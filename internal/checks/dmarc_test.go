@@ -97,12 +97,40 @@ func TestDMARC(t *testing.T) {
 			want: map[string]finding.Status{dmPolicy: finding.StatusPass, dmReporting: finding.StatusWarn},
 		},
 		{
-			name:   "missing p tag",
+			// RFC 9989 section 4.7: a record without p is treated as if it included p=none.
+			name:   "missing p tag is read as p=none",
 			domain: "example.com",
 			setup: func(f *dnsxtest.Fake) {
 				f.Add(dnsxtest.TXT("_dmarc.example.com", "v=DMARC1; rua=mailto:d@example.com"))
 			},
+			want: map[string]finding.Status{dmPresent: finding.StatusPass, dmPolicy: finding.StatusWarn},
+		},
+		{
+			name:   "invalid p value with rua is still a failure",
+			domain: "example.com",
+			setup: func(f *dnsxtest.Fake) {
+				f.Add(dnsxtest.TXT("_dmarc.example.com", "v=DMARC1; p=banana; rua=mailto:d@example.com"))
+			},
 			want: map[string]finding.Status{dmPresent: finding.StatusPass, dmPolicy: finding.StatusFail},
+		},
+		{
+			// RFC 9989 section 4.7: the version value is case sensitive; any other value makes
+			// receivers ignore the whole record.
+			name:   "lowercase version value is ignored like receivers do",
+			domain: "example.com",
+			setup: func(f *dnsxtest.Fake) {
+				f.Add(dnsxtest.TXT("_dmarc.example.com", "v=dmarc1; p=reject; rua=mailto:d@example.com"))
+			},
+			want: map[string]finding.Status{dmPresent: finding.StatusFail},
+		},
+		{
+			// The ABNF literal "v" is case-insensitive; only the value DMARC1 is case sensitive.
+			name:   "uppercase version tag name is accepted",
+			domain: "example.com",
+			setup: func(f *dnsxtest.Fake) {
+				f.Add(dnsxtest.TXT("_dmarc.example.com", "V=DMARC1; p=reject; rua=mailto:d@example.com"))
+			},
+			want: map[string]finding.Status{dmPresent: finding.StatusPass, dmPolicy: finding.StatusPass},
 		},
 		{
 			name:   "invalid p value",
@@ -333,5 +361,31 @@ func TestDMARCEnforcementMentionsTheTag(t *testing.T) {
 	e = get(t, run(t, checks.DMARC{}, f, "example.com"), dmEnforce)
 	if !strings.Contains(e.Detail, "pct") || !strings.Contains(e.Detail, "RFC 9989") {
 		t.Errorf("a legacy pct must say that RFC 9989 removed it, got %q", e.Detail)
+	}
+}
+
+func TestDMARCPolicyDetailFollowsRFC9989(t *testing.T) {
+	cases := []struct{ rec, want string }{
+		{"v=DMARC1; rua=mailto:d@example.com", "p=none"},
+		{"v=DMARC1; p=banana; rua=mailto:d@example.com", "p=none"},
+		{"v=DMARC1; p=banana", "no DMARC"},
+	}
+	for _, c := range cases {
+		f := dnsxtest.New()
+		f.Add(dnsxtest.TXT("_dmarc.example.com", c.rec))
+		p := get(t, run(t, checks.DMARC{}, f, "example.com"), dmPolicy)
+		if !strings.Contains(p.Detail, c.want) || !strings.Contains(p.Detail, "RFC 9989") {
+			t.Errorf("%q: detail must say %q and cite RFC 9989, got %q", c.rec, c.want, p.Detail)
+		}
+	}
+}
+
+func TestDMARCExplainsAnIgnoredLowercaseVersion(t *testing.T) {
+	f := dnsxtest.New()
+	withMail(f, "example.com")
+	f.Add(dnsxtest.TXT("_dmarc.example.com", "v=dmarc1; p=reject"))
+	p := get(t, run(t, checks.DMARC{}, f, "example.com"), dmPresent)
+	if !strings.Contains(p.Detail, "DMARC1") || len(p.Evidence) != 1 {
+		t.Errorf("the ignored record must be shown and the case rule explained, got %q %v", p.Detail, p.Evidence)
 	}
 }

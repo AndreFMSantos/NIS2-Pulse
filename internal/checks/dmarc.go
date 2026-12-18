@@ -2,6 +2,7 @@ package checks
 
 import (
 	"context"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -53,6 +54,17 @@ func (DMARC) Run(ctx context.Context, t engine.Target, d engine.Deps) []finding.
 	if found == nil {
 		return []finding.Finding{missingDMARC(detectMail(ctx, d.DNS, t.Domain))}
 	}
+	var notes message.List
+	for _, r := range found.ignored {
+		v, _ := dmarcVersion(r)
+		notes = append(notes, message.DMARCVersionCase.With(v))
+	}
+	if found.raw == "" { // only records receivers ignore: the same as no record, with the reason
+		f := missingDMARC(detectMail(ctx, d.DNS, t.Domain))
+		f.Evidence = found.ignored
+		f.Explain(append(message.List{f.Message}, notes...).Msg())
+		return []finding.Finding{f}
+	}
 	owner, inherited := found.owner, found.owner != t.Domain
 
 	rec := found.raw
@@ -62,7 +74,10 @@ func (DMARC) Run(ctx context.Context, t engine.Target, d engine.Deps) []finding.
 		Status: finding.StatusPass, Severity: finding.SeverityHigh, Fixer: finding.FixerOrganization,
 		Evidence: []string{rec}}
 	if inherited {
-		present.Explain(message.DMARCInherited.With(owner))
+		notes = append(message.List{message.DMARCInherited.With(owner)}, notes...)
+	}
+	if len(notes) > 0 {
+		present.Explain(notes.Msg())
 	}
 
 	return []finding.Finding{
@@ -92,17 +107,39 @@ func dmarcFail(id string, sev finding.Severity, evidence []string, why message.M
 	return f
 }
 
-// dmarcRecords keeps the TXT records whose first tag is v=DMARC1.
+// dmarcRecords keeps the TXT records whose first tag is v=DMARC1. RFC 9989 section 4.7: the version
+// value is case sensitive (ABNF %s"DMARC1") and any other value makes receivers ignore the record; the
+// tag name itself is an ABNF literal, so it is case-insensitive.
 func dmarcRecords(recs []string) []string {
 	var out []string
 	for _, r := range recs {
-		first, _, _ := strings.Cut(r, ";")
-		k, v, ok := strings.Cut(first, "=")
-		if ok && strings.EqualFold(strings.TrimSpace(k), "v") && strings.EqualFold(strings.TrimSpace(v), "DMARC1") {
+		if v, ok := dmarcVersion(r); ok && v == "DMARC1" {
 			out = append(out, r)
 		}
 	}
 	return out
+}
+
+// caseOnlyVersion keeps the records that would be DMARC records but for the case of the version value
+// (v=dmarc1): receivers ignore them, and the report says why.
+func caseOnlyVersion(recs []string) []string {
+	var out []string
+	for _, r := range recs {
+		if v, ok := dmarcVersion(r); ok && v != "DMARC1" && strings.EqualFold(v, "DMARC1") {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// dmarcVersion returns the value of the first tag when it is v.
+func dmarcVersion(rec string) (string, bool) {
+	first, _, _ := strings.Cut(rec, ";")
+	k, v, ok := strings.Cut(first, "=")
+	if !ok || !strings.EqualFold(strings.TrimSpace(k), "v") {
+		return "", false
+	}
+	return strings.TrimSpace(v), true
 }
 
 // parseDMARC returns the tag-value pairs of a record. Tag names are lowercased.
@@ -123,20 +160,42 @@ func parseDMARC(rec string) map[string]string {
 
 func validPolicy(p string) bool { return p == "none" || p == "quarantine" || p == "reject" }
 
+// validReportURI reports whether a rua value holds at least one syntactically valid URI (a scheme and
+// something after it), which is what RFC 9989 section 4.10.1 asks for before reading a bad p as none.
+func validReportURI(rua string) bool {
+	for _, part := range strings.Split(rua, ",") {
+		u, err := url.Parse(strings.TrimSpace(part))
+		if err == nil && u.Scheme != "" && (u.Opaque != "" || u.Host != "" || u.Path != "") {
+			return true
+		}
+	}
+	return false
+}
+
 func dmarcPolicy(rec string, tags map[string]string, inherited bool) finding.Finding {
 	f := finding.Finding{ID: idDMARCPolicy, Area: finding.AreaEmail, Tier: finding.TierPassive,
 		Severity: finding.SeverityHigh, Fixer: finding.FixerOrganization, Evidence: []string{rec}}
 
-	pol := strings.ToLower(tags["p"])
+	raw, hasP := tags["p"]
+	pol := strings.ToLower(raw)
 	src := "p"
 	if sp := strings.ToLower(tags["sp"]); inherited && validPolicy(sp) {
 		// RFC 9989 section 4.7: sp governs existing subdomains of the domain that published the record.
 		pol, src = sp, "sp"
 	}
 	switch {
-	case !validPolicy(pol):
+	case !hasP && src == "p":
+		// RFC 9989 section 4.7: a record without p is treated as if it included p=none.
+		f.Status, f.Severity = finding.StatusWarn, finding.SeverityMedium
+		f.Explain(message.DMARCNoPolicyTag.With())
+	case !validPolicy(pol) && validReportURI(tags["rua"]):
+		// RFC 9989 section 4.10.1: with an invalid p and a valid rua, receivers act as if p=none.
 		f.Status = finding.StatusFail
-		f.Explain(message.DMARCBadPolicy.With())
+		f.Explain(message.DMARCBadPolicyAsNone.With())
+	case !validPolicy(pol):
+		// RFC 9989 section 4.10.1: otherwise the receiver applies no DMARC processing.
+		f.Status = finding.StatusFail
+		f.Explain(message.DMARCBadPolicyIgnored.With())
 	case pol == "none":
 		f.Status, f.Severity = finding.StatusWarn, finding.SeverityMedium
 		f.Explain(message.DMARCMonitorOnly.With(src))
@@ -195,8 +254,9 @@ func dmarcReporting(rec string, tags map[string]string) finding.Finding {
 
 // dmarcFound is a DMARC policy record and the domain that published it.
 type dmarcFound struct {
-	owner string
-	raw   string
+	owner   string
+	raw     string
+	ignored []string // records at the Author Domain that receivers ignore because of the version case
 }
 
 const (
@@ -214,11 +274,12 @@ func discoverDMARC(ctx context.Context, r dnsx.Resolver, domain string) (*dmarcF
 	}
 	switch own := dmarcRecords(recs); len(own) {
 	case 1:
-		return &dmarcFound{domain, own[0]}, nil, nil
+		return &dmarcFound{domain, own[0], nil}, nil, nil
 	case 0:
 	default:
 		return nil, own, nil
 	}
+	ignored := caseOnlyVersion(recs)
 
 	// DNS Tree Walk: start at the parent (or, for names with more than eight labels, at the seven
 	// right-most labels) and climb one label at a time to the top, stopping at a record with psd=n|y.
@@ -239,12 +300,15 @@ func discoverDMARC(ctx context.Context, r dnsx.Resolver, domain string) (*dmarcF
 		if len(single) != 1 {
 			continue
 		}
-		walk = append(walk, dmarcFound{name, single[0]})
+		walk = append(walk, dmarcFound{name, single[0], ignored})
 		if psd := strings.ToLower(parseDMARC(single[0])["psd"]); psd == "n" || psd == "y" {
 			break
 		}
 	}
 	if len(walk) == 0 {
+		if len(ignored) > 0 {
+			return &dmarcFound{domain, "", ignored}, nil, nil
+		}
 		return nil, nil, nil
 	}
 

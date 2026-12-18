@@ -140,7 +140,7 @@ func AssessTLSReport(rep *tlsprobe.Report) []finding.Finding {
 			if !ok {
 				s = tlsprobe.Suite{ID: id, Name: fmt.Sprintf("unknown suite 0x%04X", id)}
 			}
-			pairs = append(pairs, accepted{version: vr.Version, suite: s, assessment: tlsprobe.Assess(s)})
+			pairs = append(pairs, accepted{version: vr.Version, suite: s, assessment: tlsprobe.AssessVersion(vr.Version, s)})
 		}
 	}
 
@@ -244,6 +244,7 @@ func weakFinding(pairs []accepted) finding.Finding {
 	var ev []string
 	var reasons message.List
 	worst := tlsprobe.LevelOK
+	mustNot := false
 	seen := map[string]bool{}
 	for _, p := range pairs {
 		if p.assessment.Level < tlsprobe.LevelMedium {
@@ -252,6 +253,9 @@ func weakFinding(pairs []accepted) finding.Finding {
 		ev = append(ev, tlsprobe.VersionName(p.version)+": "+p.suite.Name)
 		if p.assessment.Level > worst {
 			worst = p.assessment.Level
+		}
+		if p.assessment.MustNotSelect {
+			mustNot = true
 		}
 		for _, r := range p.assessment.Why {
 			if !seen[r.String()] {
@@ -267,9 +271,9 @@ func weakFinding(pairs []accepted) finding.Finding {
 		tlsprobe.LevelMedium: finding.SeverityMedium, tlsprobe.LevelHigh: finding.SeverityHigh, tlsprobe.LevelCritical: finding.SeverityCritical,
 	}[worst]
 	// Suites worth 112 bits or more that are merely weak are SHOULD NOT in RFC 9325
-	// section 4.1 and warn; the broken ones fail.
+	// section 4.1 and warn; broken suites and RFC 10015 TLS 1.2 prohibitions fail.
 	status := finding.StatusFail
-	if worst == tlsprobe.LevelMedium {
+	if worst == tlsprobe.LevelMedium && !mustNot {
 		status = finding.StatusWarn
 	}
 	return tlsFinding(idTLSWeak, status, sev, ev, reasons.Msg())

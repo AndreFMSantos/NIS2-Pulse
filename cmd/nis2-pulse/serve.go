@@ -237,6 +237,12 @@ func (a *app) serve(args []string) int {
 	if n == nil {
 		a.printf(a.stderr, "nis2-pulse: no ntfy URL configured: notifications are only printed\n")
 	}
+	for _, d := range c.Domains {
+		if d.Active {
+			a.warnActive(c.Lang)
+			break
+		}
+	}
 
 	path := filepath.Join(c.StateDir, "serve", scheduleName)
 	s, err := loadSchedule(path, a.now())

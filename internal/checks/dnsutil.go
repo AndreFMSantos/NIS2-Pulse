@@ -18,15 +18,21 @@ import (
 // preference 0 and host "."), which states that it does not receive mail.
 // Errors are reported like lookupTXT: NXDOMAIN and NODATA mean "no MX".
 func lookupMX(ctx context.Context, r dnsx.Resolver, domain string) (hosts []string, nullMX bool, err error) {
+	hosts, nullMX, _, err = lookupMXDetail(ctx, r, domain)
+	return hosts, nullMX, err
+}
+
+func lookupMXDetail(ctx context.Context, r dnsx.Resolver, domain string) (hosts []string, nullMX, nullMXMixed bool, err error) {
 	resp, err := r.Query(ctx, domain, dns.TypeMX)
 	if err != nil {
-		return nil, false, err
+		return nil, false, false, err
 	}
 	switch resp.Rcode {
 	case dns.RcodeSuccess, dns.RcodeNameError:
 	default:
-		return nil, false, message.ResolverRcode.Err(resp.Rcode, domain, "MX")
+		return nil, false, false, message.ResolverRcode.Err(resp.Rcode, domain, "MX")
 	}
+	var sawNull bool
 	for _, rr := range resp.Answer {
 		mx, ok := rr.(*dns.MX)
 		if !ok {
@@ -34,12 +40,12 @@ func lookupMX(ctx context.Context, r dnsx.Resolver, domain string) (hosts []stri
 		}
 		host := strings.ToLower(strings.TrimSuffix(mx.Mx, "."))
 		if host == "" {
-			nullMX = true
+			sawNull = true
 			continue
 		}
 		hosts = append(hosts, host)
 	}
-	return hosts, nullMX && len(hosts) == 0, nil
+	return hosts, sawNull && len(hosts) == 0, sawNull && len(hosts) > 0, nil
 }
 
 // lookupTXT returns the TXT records at name. The character-strings of each

@@ -70,7 +70,7 @@
       "name": "cabforum-baseline-requirements.html",
       "url": "https://cabforum.org/working-groups/server/baseline-requirements/requirements/",
       "mode": "text",
-      "sha256": "47bdf1ff8f292ff3cedfd3045f9c7e6ef55d094644f1d51f7300ba698c41bdba"
+      "sha256": "b2d0decb194d6f9a27cecc30b248cf3d3df851410153e6acf9af848e2cd9b134"
     },
     {
       "name": "iana-tls-cipher-suites.csv",
@@ -299,6 +299,87 @@
       "mode": "bytes",
       "sha256": "cdd32cd9123cc316a71d15c09c9f09b162eb9bfa9d1d18b1f6be45a765f78fb3",
       "rfc": 9905
+    },
+    {
+      "name": "cncs-it-01-2026-divulgacao-vulnerabilidades.pdf",
+      "url": "https://www.cncs.gov.pt/docs/1782487642.pdf",
+      "mode": "bytes",
+      "sha256": "16774e45a2d472c69412c73c7b78c379944f07ad21ec598cfb4d8aed60923900"
+    },
+    {
+      "name": "cncs-regime-juridico.html",
+      "url": "https://www.cncs.gov.pt/pt/regime-juridico/",
+      "mode": "text",
+      "sha256": "3b2f25eaaaca835466b47f1e3a7436c637e46ef0a1c68755b4671dc66770a7ab"
+    },
+    {
+      "name": "cncs-perguntas-frequentes.html",
+      "url": "https://www.cncs.gov.pt/pt/perguntas-frequentes/",
+      "mode": "text",
+      "sha256": "c4df31a3ec85929e3ae965b0602920f387edf11e3ce3ba5a0fd104bb99ba7afd"
+    },
+    {
+      "name": "rfc8301.txt",
+      "url": "https://www.rfc-editor.org/rfc/rfc8301.txt",
+      "mode": "bytes",
+      "sha256": "49bb1d62ad5f51ff444bc93e33dd58a9a64834c3a1bdf378d5e8733319c211f8",
+      "rfc": 8301
+    },
+    {
+      "name": "rfc8463.txt",
+      "url": "https://www.rfc-editor.org/rfc/rfc8463.txt",
+      "mode": "bytes",
+      "sha256": "0075de8a5f839be6df2db4588922ca3781ad2c43b1d5a9d9eca2f0443981c36b",
+      "rfc": 8463
+    },
+    {
+      "name": "rfc2181.txt",
+      "url": "https://www.rfc-editor.org/rfc/rfc2181.txt",
+      "mode": "bytes",
+      "sha256": "c00423dc0b34d025e72b977a08c71f4357977e273d22670f29954109ac0f9c70",
+      "rfc": 2181
+    },
+    {
+      "name": "rfc6811.txt",
+      "url": "https://www.rfc-editor.org/rfc/rfc6811.txt",
+      "mode": "bytes",
+      "sha256": "05d3b68f6750fd1c6090a9132212a31bad711e513765c47ce6f8fe10fd1e68e5",
+      "rfc": 6811
+    },
+    {
+      "name": "rfc8481.txt",
+      "url": "https://www.rfc-editor.org/rfc/rfc8481.txt",
+      "mode": "bytes",
+      "sha256": "849bd35713c41009589de8312676f238fb4a5900341665276304fe55c809f969",
+      "rfc": 8481
+    },
+    {
+      "name": "rfc8893.txt",
+      "url": "https://www.rfc-editor.org/rfc/rfc8893.txt",
+      "mode": "bytes",
+      "sha256": "87d24f46fad4cc705cdef5760059940e238b364450376cb3708ac5abc7e9b183",
+      "rfc": 8893
+    },
+    {
+      "name": "rfc9846.txt",
+      "url": "https://www.rfc-editor.org/rfc/rfc9846.txt",
+      "mode": "bytes",
+      "sha256": "b1bee06a814f92ca4677c85b97519be53869b2bf8edc79ade955fb51c0402b17",
+      "rfc": 9846
+    },
+    {
+      "name": "rfc9116.txt",
+      "url": "https://www.rfc-editor.org/rfc/rfc9116.txt",
+      "mode": "bytes",
+      "sha256": "79d19ce7a4a35496981095a27fd992797a9fc4d6f3649c2a1e14f494607c61f9",
+      "rfc": 9116
+    },
+    {
+      "name": "rfc9276.txt",
+      "url": "https://www.rfc-editor.org/rfc/rfc9276.txt",
+      "mode": "bytes",
+      "sha256": "8b194019f63c15204ce3dcca07ebf3d36e4312666f6481160416587baa8fff0f",
+      "rfc": 9276
     },
     {
       "name": "dr-modificacoes-dl-125-2025",
@@ -530,10 +611,25 @@
       "number": 8463
     },
     {
+      "number": 8481,
+      "updated_by": [
+        "RFC9324"
+      ]
+    },
+    {
       "number": 8659
     },
     {
+      "number": 8893
+    },
+    {
       "number": 8996
+    },
+    {
+      "number": 9116
+    },
+    {
+      "number": 9276
     },
     {
       "number": 9325,
@@ -544,6 +640,9 @@
     },
     {
       "number": 9525
+    },
+    {
+      "number": 9846
     },
     {
       "number": 9904

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"regexp"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/AndreFMSantos/NIS2-Pulse/internal/catalog"
@@ -100,5 +101,37 @@ func TestZeroMessage(t *testing.T) {
 	var m Msg
 	if !m.IsZero() || m.In(catalog.PT) != "" {
 		t.Errorf("the zero message must render nothing")
+	}
+}
+
+// Local reader on the reading queue (vault T04), checked by the coordinator on 2026-12-05.
+func TestMessagesMatchTheirSources(t *testing.T) {
+	cases := []struct {
+		m    Msg
+		must []string
+	}{
+		{MTASTSMultiple.With(), []string{"no MTA-STS policy"}},              // RFC 8461 3.1
+		{STOldTLS.With("TLS 1.0"), []string{"RFC 8996", "RFC 7568"}},        // 8996 is TLS 1.0/1.1 only
+		{MXNone.With(), []string{"neither receives nor sends", "RFC 7505"}}, // RFC 7505 4.2
+		{TLSNo13.With(), []string{"RFC 9846", "forward secrecy"}},           // RFC 9846 1.3; it obsoletes 8446
+	}
+	for _, c := range cases {
+		got := c.m.String()
+		for _, w := range c.must {
+			if !strings.Contains(got, w) {
+				t.Errorf("%q must contain %q", got, w)
+			}
+		}
+	}
+}
+
+// RFC 9846 (July 2026) obsoletes RFC 8446 and RFC 5246: no message may cite them.
+func TestNoMessageCitesAnObsoletedTLSRFC(t *testing.T) {
+	for _, tpl := range all {
+		for _, txt := range []string{tpl.en, tpl.pt} {
+			if strings.Contains(txt, "RFC 8446") || strings.Contains(txt, "RFC 5246") {
+				t.Errorf("%s cites an obsoleted TLS RFC: %q", tpl.id, txt)
+			}
+		}
 	}
 }

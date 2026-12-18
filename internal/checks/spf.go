@@ -4,6 +4,8 @@ import (
 	"context"
 	"strings"
 
+	"codeberg.org/miekg/dns"
+
 	"github.com/AndreFMSantos/NIS2-Pulse/internal/catalog/message"
 	"github.com/AndreFMSantos/NIS2-Pulse/internal/dnsx"
 	"github.com/AndreFMSantos/NIS2-Pulse/internal/engine"
@@ -15,11 +17,19 @@ const (
 	idSPFPresent = "email.spf.present"
 	idSPFPolicy  = "email.spf.policy"
 	idSPFLookups = "email.spf.lookups"
+	idSPFNullMX  = "email.spf.nullmx"
 )
 
 // spfLookupLimit is the maximum number of DNS-querying terms per evaluation
 // (RFC 7208 §4.6.4).
 const spfLookupLimit = 10
+
+// spfVoidLimit is the number of void lookups (NODATA or NXDOMAIN) that RFC 7208
+// §4.6.4 recommends to allow; spfMXHostLimit bounds the hosts of one mx mechanism.
+const (
+	spfVoidLimit   = 2
+	spfMXHostLimit = 10
+)
 
 // SPF checks the Sender Policy Framework record (RFC 7208): that exactly one
 // exists, that it ends in a restrictive default policy, and that evaluating it
@@ -59,6 +69,9 @@ func (SPF) Run(ctx context.Context, t engine.Target, d engine.Deps) []finding.Fi
 	}
 
 	rec := spfs[0]
+	if _, why, ok := spfSyntaxError(rec); !ok {
+		return []finding.Finding{spfFail(idSPFPresent, finding.SeverityHigh, []string{rec}, why)}
+	}
 	out := []finding.Finding{
 		{ID: idSPFPresent, Area: finding.AreaEmail, Tier: finding.TierPassive,
 			Status: finding.StatusPass, Severity: finding.SeverityHigh, Fixer: finding.FixerOrganization,
@@ -69,7 +82,34 @@ func (SPF) Run(ctx context.Context, t engine.Target, d engine.Deps) []finding.Fi
 	if f, ok := spfIP4Finding(ctx, d.DNS, t.Domain, rec); ok {
 		out = append(out, f)
 	}
+	if spfAuthorizesSenders(rec) {
+		if m := detectMail(ctx, d.DNS, t.Domain); m.nullMX {
+			f := finding.Finding{ID: idSPFNullMX, Area: finding.AreaEmail, Tier: finding.TierPassive,
+				Status: finding.StatusWarn, Severity: finding.SeverityLow, Fixer: finding.FixerOrganization,
+				Evidence: []string{rec}}
+			f.Explain(message.SPFNullMXConflict.With())
+			out = append(out, f)
+		}
+	}
 	return out
+}
+
+// spfAuthorizesSenders reports whether a syntactically valid SPF record
+// authorises at least one sender (any positive mechanism, non-restrictive all,
+// or redirect modifier). Used to flag a null MX published on a sending domain.
+func spfAuthorizesSenders(rec string) bool {
+	for _, t := range parseSPF(rec) {
+		if t.modifier {
+			if t.name == "redirect" {
+				return true
+			}
+			continue
+		}
+		if t.qual == "+"[0] || t.qual == "?"[0] {
+			return true
+		}
+	}
+	return false
 }
 
 // missingSPF judges the absence of an SPF record. A domain that receives mail
@@ -118,8 +158,8 @@ type spfTerm struct {
 	arg      string // domain-spec for include, a, mx, exists, redirect
 }
 
-// parseSPF splits a record into terms. Unknown terms are kept as mechanisms
-// with an unknown name; they cost no lookups.
+// parseSPF splits a record into terms. Records reach it after spfSyntaxError,
+// so every mechanism name is known.
 func parseSPF(rec string) []spfTerm {
 	fields := strings.Fields(rec)
 	if len(fields) == 0 {
@@ -262,7 +302,7 @@ func normalizeName(n string) string {
 // (RFC 7208 §4.6.4) and stops querying as soon as the limit is exceeded.
 func (s *spfEval) lookupsFinding(domain, rec string) finding.Finding {
 	w := &spfWalk{s: s}
-	w.walk(rec, map[string]bool{domain: true})
+	w.walk(domain, rec, map[string]bool{domain: true})
 
 	f := finding.Finding{ID: idSPFLookups, Area: finding.AreaEmail, Tier: finding.TierPassive,
 		Severity: finding.SeverityMedium, Fixer: finding.FixerOrganization, Evidence: []string{rec}}
@@ -275,6 +315,9 @@ func (s *spfEval) lookupsFinding(domain, rec string) finding.Finding {
 	case !w.permerr.IsZero():
 		f.Status = finding.StatusFail
 		f.Explain(w.permerr)
+	case w.voids > spfVoidLimit:
+		f.Status = finding.StatusFail
+		f.Explain(message.SPFVoidLookups.With(w.voids, spfVoidLimit))
 	case w.hasPtr:
 		f.Status, f.Severity = finding.StatusWarn, finding.SeverityLow
 		f.Explain(message.SPFPtr.With())
@@ -288,6 +331,7 @@ func (s *spfEval) lookupsFinding(domain, rec string) finding.Finding {
 type spfWalk struct {
 	s        *spfEval
 	lookups  int
+	voids    int // DNS-querying terms whose lookups returned nothing (§4.6.4)
 	exceeded bool
 	hasPtr   bool
 	permerr  message.Msg
@@ -303,8 +347,9 @@ func (w *spfWalk) count() bool {
 	return true
 }
 
-// walk reports whether evaluation may continue.
-func (w *spfWalk) walk(rec string, path map[string]bool) bool {
+// walk reports whether evaluation may continue. domain is the name whose
+// record rec is: the default target of "a" and "mx".
+func (w *spfWalk) walk(domain, rec string, path map[string]bool) bool {
 	hasAll, redirect := false, ""
 	for _, tm := range parseSPF(rec) {
 		if tm.modifier {
@@ -316,7 +361,11 @@ func (w *spfWalk) walk(rec string, path map[string]bool) bool {
 		switch tm.name {
 		case "all":
 			hasAll = true
-		case "a", "mx", "exists":
+		case "a", "mx":
+			if !w.count() || !w.resolve(tm, domain) {
+				return false
+			}
+		case "exists":
 			if !w.count() {
 				return false
 			}
@@ -362,8 +411,60 @@ func (w *spfWalk) follow(target string, path map[string]bool) bool {
 		w.permerr = message.SPFTargetMultiple.With(target)
 		return false
 	}
+	if term, _, ok := spfSyntaxError(rec); !ok {
+		w.permerr = message.SPFTargetSyntax.With(target, term)
+		return false
+	}
 	path[target] = true
-	ok := w.walk(rec, path)
+	ok := w.walk(target, rec, path)
 	delete(path, target)
 	return ok
+}
+
+// resolve runs the lookup of an "a" or "mx" term to count void lookups and,
+// for mx, the number of mail hosts (RFC 7208 §4.6.4). Targets with macros are
+// skipped: they can only be expanded with a sender. Errors are not voids.
+func (w *spfWalk) resolve(tm spfTerm, domain string) bool {
+	target := domain
+	if arg := strings.TrimSuffix(tm.arg, spfDualCIDR.FindString(tm.arg)); arg != "" {
+		target = normalizeName(arg)
+	}
+	if target == "" || strings.Contains(target, "%") {
+		return true
+	}
+	if tm.name == "a" {
+		if addrVoid(w.s.ctx, w.s.r, target) {
+			w.voids++
+		}
+		return true
+	}
+	hosts, nullMX, err := lookupMX(w.s.ctx, w.s.r, target)
+	switch {
+	case err != nil:
+	case len(hosts) > spfMXHostLimit:
+		w.permerr = message.SPFTooManyMX.With(target, len(hosts))
+		return false
+	case len(hosts) == 0 && !nullMX:
+		w.voids++
+	}
+	return true
+}
+
+// addrVoid reports whether both the A and the AAAA lookups of name answer
+// with no records (NODATA or NXDOMAIN). Any error or other response code is
+// not counted as void.
+func addrVoid(ctx context.Context, r dnsx.Resolver, name string) bool {
+	for _, qt := range []uint16{dns.TypeA, dns.TypeAAAA} {
+		resp, err := r.Query(ctx, name, qt)
+		if err != nil || (resp.Rcode != dns.RcodeSuccess && resp.Rcode != dns.RcodeNameError) {
+			return false
+		}
+		for _, rr := range resp.Answer {
+			switch rr.(type) {
+			case *dns.A, *dns.AAAA:
+				return false
+			}
+		}
+	}
+	return true
 }

@@ -291,8 +291,8 @@ var glossary = []glossaryEntry{
 		EN: Term{Name: "PKI", Definition: "The set of authorities, certificates and rules that makes it possible to trust public keys."},
 	},
 	{
-		PT: Term{Name: "CA/Browser Forum", Definition: "O grupo de autoridades de certificação e fabricantes de browsers que define regras para os certificados públicos."},
-		EN: Term{Name: "CA/Browser Forum", Definition: "The group of certificate authorities and browser makers that sets rules for public certificates."},
+		PT: Term{Name: "CA/Browser Forum", Definition: "O grupo de autoridades de certificação e de fabricantes de browsers e de outro software que confia em certificados, que define regras para os certificados públicos."},
+		EN: Term{Name: "CA/Browser Forum", Definition: "The group of certificate authorities and makers of browsers and other software that rely on certificates, which sets rules for public certificates."},
 	},
 	{
 		PT: Term{Name: "Rotação de chaves", Definition: "Substituir periodicamente as chaves criptográficas por chaves novas."},

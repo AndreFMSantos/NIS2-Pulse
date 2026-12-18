@@ -511,6 +511,16 @@ func TestStartTLSDANEMatch(t *testing.T) {
 			t.Fatalf("unexpected %+v (email.dane.params already reports unusable records)", f)
 		}
 	})
+	t.Run("TLSA published on an MX without STARTTLS fails (RFC 7672 §2.2)", func(t *testing.T) {
+		w := mxWorld(t, "mail.example.pt")
+		w.SignRRset(t, "example.pt.", dnssectest.RRsetOK, tlsaFor(t, "mail.example.pt", cert))
+		noTLSSrv := startMX(t, mxOpts{noSTARTTLS: true})
+		dNoTLS := newMXDialer(map[string]*mxServer{"mail.example.pt": noTLSSrv})
+		f := byID(runStartTLS(t, w, pki, dNoTLS, ""), stDANE)
+		if f == nil || f.Status != finding.StatusFail || f.Severity != finding.SeverityHigh {
+			t.Fatalf("expected fail/high for TLSA without STARTTLS, got %+v", f)
+		}
+	})
 }
 
 func TestStartTLSDANEWithTrustAnchorUsage(t *testing.T) {

@@ -18,6 +18,18 @@ var plainStandards = map[string]bilingual{
 		PT: Plain{Meaning: `Guia da Mozilla para configurar servidores TLS. O perfil intermédio (intermediate) indica 2048 bits como tamanho da chave RSA. É uma recomendação de configuração, não uma norma obrigatória. A ferramenta usa este valor como o mínimo para chaves RSA de certificados. Este campo não diz nada sobre os outros tipos de chave.`},
 		EN: Plain{Meaning: `Mozilla's guide for configuring TLS servers. Its intermediate profile gives 2048 bits as the RSA key size. It is configuration advice, not a binding standard. The tool uses this value as the minimum for RSA certificate keys. This field says nothing about other key types.`},
 	},
+	`RFC 10015 §2 | Clients MUST NOT offer and servers MUST NOT select non-ephemeral FFDH cipher suites in (D)TLS 1.2 connections.`: {
+		PT: Plain{Meaning: `Em TLS 1.2, os servidores estão proibidos de escolher suites com troca de chaves Diffie-Hellman não efémera (DH fixo), porque não oferecem sigilo futuro e dependem de parâmetros difíceis de validar.`},
+		EN: Plain{Meaning: `In TLS 1.2, servers must not select non-ephemeral Diffie-Hellman (fixed DH) cipher suites, because they provide no forward secrecy and rely on hard-to-validate parameters.`},
+	},
+	`RFC 10015 §3 | Clients MUST NOT offer and servers MUST NOT select FFDHE cipher suites in (D)TLS 1.2 connections.`: {
+		PT: Plain{Meaning: `Em TLS 1.2, os servidores estão proibidos de escolher suites DHE de corpo finito (FFDHE), por vulnerabilidades na negociação de parâmetros e menor margem face a ECDHE.`},
+		EN: Plain{Meaning: `In TLS 1.2, servers must not select finite-field ephemeral Diffie-Hellman (FFDHE) cipher suites, due to parameter negotiation weaknesses and weaker security margins than ECDHE.`},
+	},
+	`RFC 10015 §4 | Clients MUST NOT offer and servers MUST NOT select RSA cipher suites in (D)TLS 1.2 connections.`: {
+		PT: Plain{Meaning: `Em TLS 1.2, os servidores estão proibidos de escolher suites com troca de chaves RSA estática, que não garantem sigilo futuro e ficam expostas a ataques de decifração no futuro.`},
+		EN: Plain{Meaning: `In TLS 1.2, servers must not select static RSA key-exchange cipher suites, which give no forward secrecy and remain vulnerable to decryption attacks.`},
+	},
 	`RFC 10015 §1 | RSA key exchange offers no forward secrecy, by construction`: {
 		PT: Plain{Meaning: `Na troca de chaves RSA do TLS 1.2 (e do DTLS 1.2, a variante para UDP), a própria forma de funcionar não dá sigilo futuro: quem guardar o tráfego e obtiver mais tarde a chave privada do servidor pode decifrá-lo. A frase fala deste método de combinar chaves, não de certificados com chave RSA em geral.`},
 		EN: Plain{Meaning: `In the RSA key exchange of TLS 1.2 (and DTLS 1.2, the variant over UDP), the design itself gives no forward secrecy: someone who records the traffic and later gets the server's private key can decrypt it. The sentence is about this way of agreeing on keys, not about certificates with RSA keys in general.`},
@@ -49,6 +61,10 @@ var plainStandards = map[string]bilingual{
 	`RFC 6376 §3.6.1 | An empty value means that this public key has been revoked`: {
 		PT: Plain{Meaning: `No registo DNS que publica uma chave DKIM, a chave pública fica no campo p=. Se esse campo estiver vazio, a chave foi revogada: o dono do domínio retirou-a, e as assinaturas que a indiquem não devem passar a verificação.`},
 		EN: Plain{Meaning: `In the DNS record that publishes a DKIM key, the public key is in the p= field. If that field is empty, the key has been revoked: the domain owner has withdrawn it, and signatures that point to it should fail verification.`},
+	},
+	`RFC 6797 §7.2 | An HSTS Host MUST NOT include the STS header field in HTTP responses conveyed over non-secure transport.`: {
+		PT: Plain{Meaning: `O servidor nunca pode incluir o cabeçalho Strict-Transport-Security numa resposta enviada em HTTP simples (sem TLS). Além disso, a mesma secção recomenda redirecionar os pedidos HTTP para HTTPS.`},
+		EN: Plain{Meaning: `A server must never include the Strict-Transport-Security header in a plain HTTP response (without TLS). The same section also recommends redirecting HTTP requests to HTTPS.`},
 	},
 	`RFC 6797 §6.1.1 | The REQUIRED "max-age" directive specifies the number of seconds`: {
 		PT: Plain{Meaning: `O cabeçalho HSTS pede ao browser que use só HTTPS com o site. Tem obrigatoriamente o campo max-age: o número de segundos, a contar da receção do cabeçalho, durante os quais o browser mantém essa regra para o site. O valor 0 manda o browser deixar de a aplicar. A frase não fixa um valor mínimo.`},
@@ -90,6 +106,14 @@ var plainStandards = map[string]bilingual{
 		PT: Plain{Meaning: `RC4 é um algoritmo de cifra antigo e com fraquezas. A norma proíbe um servidor TLS de escolher uma suite com RC4 quando o cliente a propõe. A mesma secção diz que os clientes não a podem propor e que, se só propuserem RC4, o servidor tem de terminar a ligação.`},
 		EN: Plain{Meaning: `RC4 is an old encryption algorithm with weaknesses. The standard forbids a TLS server from choosing an RC4 suite when a client offers one. The same section says clients must not offer it and, if a client offers only RC4, the server must end the connection attempt.`},
 	},
+	`RFC 7505 §3 | A domain that advertises a null MX MUST NOT advertise any other MX RR.`: {
+		PT: Plain{Meaning: `Um domínio que publica um MX nulo (MX 0 .) não pode publicar mais nenhum registo MX ao mesmo tempo. Se o domínio recebe correio, tem de apagar o MX nulo e manter só os servidores reais.`},
+		EN: Plain{Meaning: `A domain that publishes a null MX (MX 0 .) must not publish any other MX record alongside it. If the domain receives mail, remove the null MX and keep only the real servers.`},
+	},
+	`RFC 7505 §4.2 | mail systems SHOULD NOT publish a null MX record for domains that they use in RFC5321.MailFrom or RFC5322.From addresses`: {
+		PT: Plain{Meaning: `A norma desaconselha publicar um MX nulo em domínios que aparecem como remetente de mensagens enviadas, porque muitos servidores recetores verificam se o domínio de origem aceita correio (por exemplo para devoluções).`},
+		EN: Plain{Meaning: `The standard advises against publishing a null MX on domains used as sender addresses, because many receiving servers check whether the sender domain can receive mail (for example for bounces).`},
+	},
 	`RFC 7505 | formalizes the existing mechanism by which a domain announces that it accepts no mail`: {
 		PT: Plain{Meaning: `Fala do MX nulo: um registo MX especial com que o domínio declara que não aceita correio. A norma formaliza essa forma de o anunciar, sem ser preciso ter um servidor de correio. Consiste num único MX com preferência 0 a apontar para um ponto, sem mais nenhum MX. Assim, as tentativas de entrega falham logo.`},
 		EN: Plain{Meaning: `This is about the null MX: a special MX record by which a domain declares that it accepts no mail. The standard formalises this way of announcing it, with no need to run a mail server. It is a single MX record with preference 0 pointing to a dot, with no other MX record. Delivery attempts then fail at once.`},
@@ -122,6 +146,10 @@ var plainStandards = map[string]bilingual{
 		PT: Plain{Meaning: `Descreve o MTA-STS: um mecanismo com que o responsável pelo correio de um domínio declara que consegue receber ligações SMTP protegidas com TLS. O resumo da norma continua: permite também indicar se os servidores que enviam devem recusar entregar a servidores de correio sem TLS com certificado de confiança. Só tem efeito em quem envia e aplica o MTA-STS.`},
 		EN: Plain{Meaning: `This describes MTA-STS: a mechanism by which whoever runs a domain's mail declares that it can receive SMTP connections protected with TLS. The summary goes on: it can also say whether sending servers should refuse to deliver to mail servers that do not offer TLS with a trusted certificate. It only has an effect on senders that apply MTA-STS.`},
 	},
+	`RFC 8461 §3.2 | maximum value of 31557600`: {
+		PT: Plain{Meaning: `O campo max_age da política MTA-STS não pode ultrapassar 31 557 600 segundos (cerca de um ano). Valores acima do máximo violam a especificação e podem fazer os remetentes rejeitar ou limitar a política.`},
+		EN: Plain{Meaning: `The max_age field of an MTA-STS policy must not exceed 31,557,600 seconds (about one year). Higher values violate the specification and may cause senders to reject or clamp the policy.`},
+	},
 	`RFC 8461 §3.2 | it is expected that this value typically be in the range of weeks or greater`: {
 		PT: Plain{Meaning: `Fala do max_age da política MTA-STS: o tempo máximo, em segundos, durante o qual a política vale na memória de quem envia. Para reduzir o risco de ataques quando a política é renovada, a norma prevê que o valor seja normalmente de semanas ou mais. É uma expectativa, não uma obrigação, e a frase não fixa um mínimo.`},
 		EN: Plain{Meaning: `This is about max_age in the MTA-STS policy: the maximum time, in seconds, that a sender may keep using its stored copy of the policy. To reduce the risk of attacks when the policy is refreshed, the standard expects the value to be typically weeks or more. It is an expectation, not an obligation, and the sentence sets no minimum.`},
@@ -142,9 +170,17 @@ var plainStandards = map[string]bilingual{
 		PT: Plain{Meaning: `Descreve o registo CAA: o titular de um domínio pode usar o DNS para indicar que autoridades de certificação (CA) estão autorizadas a emitir certificados para esse domínio. Destina-se a ser cumprido pelas CA na emissão e reduz o risco de um certificado ser emitido por engano. Não é uma regra para os browsers validarem certificados já emitidos.`},
 		EN: Plain{Meaning: `This describes the CAA record: a domain holder can use DNS to say which certificate authorities (CAs) are authorised to issue certificates for that domain. CAs are meant to follow it when issuing, which reduces the risk of a certificate being issued by mistake. It is not a rule for browsers to use when checking certificates already issued.`},
 	},
-	`RFC 8659 §3 | CAA does not restrict issuance`: {
+	`RFC 8659 §3 | If the Relevant RRset for an FQDN or Wildcard Domain Name contains no Property Tags that restrict issuance (for instance, if it contains only iodef Property Tags or only Property Tags unrecognized by the CA), CAA does not restrict issuance.`: {
 		PT: Plain{Meaning: `A frase é condicional: se o conjunto de registos CAA que se aplica ao nome não tiver nenhuma propriedade que restrinja a emissão, o CAA não limita que autoridades podem emitir. É o caso, por exemplo, de só haver iodef (contacto para avisos) ou só propriedades que a autoridade não reconhece. Ter registos CAA não basta; têm de incluir uma restrição.`},
 		EN: Plain{Meaning: `The sentence is conditional: if the set of CAA records that applies to a name has no property that restricts issuance, CAA does not limit which authorities may issue. This is the case, for example, when there is only iodef (a contact for reports) or only properties the authority does not recognise. Having CAA records is not enough; they must include a restriction.`},
+	},
+	`RFC 8659 §4.1 | A CA MUST NOT issue certificates for any FQDN if the Relevant RRset for that FQDN contains a CAA critical Property for an unknown or unsupported Property Tag`: {
+		PT: Plain{Meaning: `Se um registo CAA tiver a flag crítica ativa (128) numa propriedade que a autoridade de certificação não reconhece, nenhuma CA pode emitir certificados para esse domínio.`},
+		EN: Plain{Meaning: `If a CAA record sets the critical flag (128) on a property tag that the CA does not recognise, no CA may issue certificates for that domain.`},
+	},
+	`RFC 8659 §4.2 | An issue Property Tag where the issue-value does not match the ABNF grammar MUST be treated the same as one specifying an empty issuer-domain-name.`: {
+		PT: Plain{Meaning: `Quando o valor de um registo CAA issue não segue a sintaxe da norma, a autoridade de certificação tem de o tratar como um valor vazio, ou seja, como se não autorizasse ninguém.`},
+		EN: Plain{Meaning: `When the value of a CAA issue record does not match the standard grammar, the CA must treat it like an empty issuer name — meaning no CA is authorised.`},
 	},
 	`RFC 8659 §4.2 | nocerts.example.com CAA 0 issue ";"`: {
 		PT: Plain{Meaning: `É um exemplo da norma: no nome nocerts.example.com, a propriedade issue com o valor «;», sem indicar nenhuma autoridade, pede que nenhuma emita certificados para esse nome. As autorizações somam-se: se outra linha issue indicar uma autoridade, essa fica autorizada. Para certificados wildcard (que abrangem vários subdomínios), linhas issuewild, se existirem, têm prioridade.`},
@@ -253,6 +289,10 @@ var plainStandards = map[string]bilingual{
 	`RFC 5280 §4.1.2.5 | The validity period for a certificate is the period of time from notBefore through notAfter, inclusive`: {
 		PT: Plain{Meaning: `O prazo de um certificado vai da data de início (notBefore) à data de fim (notAfter), e as duas contam. Por isso a duração total é a diferença entre as duas datas mais um segundo.`},
 		EN: Plain{Meaning: `A certificate is valid from its start date (notBefore) to its end date (notAfter), and both count. So its total length is the difference between the two dates plus one second.`},
+	},
+	`RFC 7672 §2.2 | DNSSEC-validated TLSA records MUST NOT be published for servers that do not support TLS.`: {
+		PT: Plain{Meaning: `Um servidor de correio que não suporta TLS (STARTTLS) não pode publicar registos TLSA assinados com DNSSEC, porque quem envia via DANE exige ligação cifrada e falha a entrega.`},
+		EN: Plain{Meaning: `A mail server that does not support TLS (STARTTLS) must not publish DNSSEC-validated TLSA records, because DANE senders require an encrypted connection and will reject delivery.`},
 	},
 	`RFC 7672 §2.2 | Any connection to the MTA MUST employ TLS encryption and MUST authenticate the SMTP server`: {
 		PT: Plain{Meaning: `Vale para servidores que enviam correio e aplicam DANE, quando o destino tem registos TLSA confirmados por DNSSEC e pelo menos um deles é utilizável: a ligação é obrigatoriamente cifrada e o servidor de destino tem de ser confirmado com esses registos. Sem registos TLSA confirmados por DNSSEC, esta regra não se aplica.`},

@@ -9,8 +9,8 @@ var (
 		"no MTA-STS record: mail delivered to this domain can be downgraded to unencrypted SMTP by an attacker on the network",
 		"não há registo MTA-STS: um atacante na rede pode forçar o email enviado para este domínio a seguir por SMTP sem cifra")
 	MTASTSMultiple = def("email.mtasts.multiple",
-		"multiple MTA-STS records: senders ignore them all (RFC 8461 §3.1)",
-		"há vários registos MTA-STS: quem envia email ignora-os todos (RFC 8461 §3.1)")
+		"multiple MTA-STS records: senders assume the domain has no MTA-STS policy (RFC 8461 §3.1)",
+		"há vários registos MTA-STS: quem envia email assume que o domínio não tem política MTA-STS (RFC 8461 §3.1)")
 	MTASTSBadID = def("email.mtasts.bad_id",
 		"the record has a missing or invalid id (1 to 32 letters or digits)",
 		"falta o id do registo, ou é inválido (o esperado são 1 a 32 letras ou algarismos)")
@@ -36,8 +36,8 @@ var (
 		"reading the policy failed: %v",
 		"a leitura da política falhou: %v")
 	MTASTSTooLarge = def("email.mtasts.too_large",
-		"the policy is larger than 64 KiB (%d bytes read before stopping)",
-		"a política tem mais de 64 KiB (a leitura parou ao fim de %d bytes)")
+		"the policy is larger than the 64 KiB that RFC 8461 §3.3 suggests as a limit, so senders that apply it will ignore the policy; reading stopped after %d bytes and mode and mx were not evaluated",
+		"a política tem mais do que os 64 KiB que o RFC 8461 §3.3 sugere como limite, por isso os remetentes que o aplicam ignoram-na; a leitura parou ao fim de %d bytes e o modo e os mx não foram avaliados")
 	MTASTSContentType = def("email.mtasts.content_type",
 		"the policy is served as %q instead of text/plain",
 		"a política é entregue com o tipo %q em vez de text/plain")
@@ -98,6 +98,9 @@ var (
 	MTASTSShortMaxAge = def("email.mtasts.short_max_age",
 		"max_age is under one day: senders cache the policy that long, so protection lapses quickly (weeks are typical)",
 		"o max_age é inferior a um dia: é o tempo que quem envia guarda a política, por isso a proteção perde-se depressa (o habitual são semanas)")
+	MTASTSMaxAgeTooHigh = def("email.mtasts.max_age_too_high",
+		"max_age is %d seconds, above the maximum of %d allowed by RFC 8461 §3.2",
+		"o valor max_age é de %d segundos, acima do máximo de %d permitido pela RFC 8461 §3.2")
 )
 
 // DANE.
@@ -135,6 +138,9 @@ var (
 	DANEMismatch = def("email.dane.mismatch",
 		"senders that use DANE will refuse to deliver mail to %s until the TLSA records and the certificate agree (often a certificate was renewed without updating DNS)",
 		"quem usa DANE vai recusar entregar email a %s até os registos TLSA e o certificado voltarem a corresponder (é frequente o certificado ter sido renovado sem atualizar o DNS)")
+	DANENoSTARTTLS = def("email.dane.no_starttls",
+		"%s publishes DNSSEC-authenticated TLSA records without offering STARTTLS: RFC 7672 §2.2 forbids publishing TLSA records for servers that do not support TLS",
+		"%s publica registos TLSA autenticados por DNSSEC sem oferecer STARTTLS: a RFC 7672 §2.2 proíbe publicar registos TLSA para servidores que não suportam TLS")
 )
 
 // STARTTLS.
@@ -194,8 +200,8 @@ var (
 		"%s: mail is delivered to it without encryption (or not at all), and senders that require TLS cannot deliver",
 		"%s: o email é entregue sem cifra (ou não é entregue), e quem exige TLS não consegue entregar")
 	STOldTLS = def("email.starttls.old_tls",
-		"the best protocol %s negotiated is older than TLS 1.2 (obsolete since RFC 8996)",
-		"o melhor protocolo negociado por %s é anterior ao TLS 1.2 (obsoleto desde a RFC 8996)")
+		"the best protocol %s negotiated is older than TLS 1.2 (TLS 1.0 and 1.1 deprecated by RFC 8996, SSL 3.0 by RFC 7568)",
+		"o melhor protocolo negociado por %s é anterior ao TLS 1.2 (TLS 1.0 e 1.1 descontinuados pela RFC 8996, SSL 3.0 pela RFC 7568)")
 	STHandshakeFailed = def("email.starttls.handshake_failed",
 		"the TLS handshake failed after STARTTLS on %s: the server may support only protocols or suites that current clients refuse",
 		"a negociação TLS falhou depois do STARTTLS em %s: o servidor pode só suportar protocolos ou conjuntos de cifras que os programas atuais recusam")

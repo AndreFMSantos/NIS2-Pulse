@@ -177,6 +177,9 @@ func TestScanWithoutActiveSkipsActiveChecksAndStaysOffTheNetwork(t *testing.T) {
 	if code := a.run([]string{"scan", "example.com"}); code != 0 {
 		t.Fatalf("exit code = %d, stderr = %q", code, errb.String())
 	}
+	if strings.Contains(errb.String(), "--active") {
+		t.Fatalf("passive scan must not print the --active warning on stderr: %q", errb.String())
+	}
 
 	status, detail := findingOf(t, out.Bytes(), "email.mtasts.policy")
 	if status != "unknown" || !strings.Contains(detail, "--active") {
@@ -195,6 +198,9 @@ func TestScanActiveDoesNotConnectWhenNoPolicyIsPublished(t *testing.T) {
 	if code := a.run([]string{"scan", "--active", "example.com"}); code != 0 {
 		t.Fatalf("exit code = %d, stderr = %q", code, errb.String())
 	}
+	if !strings.Contains(errb.String(), "--active") || strings.Contains(out.String(), "Não é aconselhamento jurídico") {
+		t.Fatalf("expected --active warning on stderr only, got stderr=%q", errb.String())
+	}
 
 	if status, _ := findingOf(t, out.Bytes(), "email.mtasts.fetch"); status != "info" {
 		t.Errorf("email.mtasts.fetch = %s, want info", status)
@@ -205,7 +211,7 @@ func TestScanActiveDoesNotConnectWhenNoPolicyIsPublished(t *testing.T) {
 		if strings.Contains(u, "mta-sts") {
 			t.Fatalf("the MTA-STS policy was requested (%s) for a domain without an MTA-STS record", u)
 		}
-		if u != "https://example.com/" {
+		if u != "https://example.com/" && u != "http://example.com/" {
 			t.Fatalf("unexpected HTTP request %s", u)
 		}
 	}

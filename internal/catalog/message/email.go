@@ -8,9 +8,12 @@ var (
 	MXNull = def("email.mx.null",
 		"the domain declares with a null MX (RFC 7505) that it does not receive email",
 		"o domínio declara, com um MX nulo (RFC 7505), que não recebe email")
+	MXNullMixed = def("email.mx.null_mixed",
+		"the domain publishes a null MX (.) together with other MX records, which RFC 7505 §3 forbids",
+		"o domínio publica um MX nulo (.) juntamente com outros registos MX, o que a RFC 7505 §3 proíbe")
 	MXNone = def("email.mx.none",
-		"no MX record: senders fall back to the A/AAAA record of the domain (RFC 5321 §5.1). If the domain does not receive email, publish a null MX (MX 0 .) to say so",
-		"não há registo MX: quem envia email tenta entregá-lo no endereço A/AAAA do domínio (RFC 5321 §5.1). Se o domínio não recebe email, publique um MX nulo (MX 0 .) para o dizer")
+		"no MX record: senders fall back to the A/AAAA record of the domain (RFC 5321 §5.1). If the domain neither receives nor sends email, publish a null MX (MX 0 ., RFC 7505) to say so",
+		"não há registo MX: quem envia email tenta entregá-lo no endereço A/AAAA do domínio (RFC 5321 §5.1). Se o domínio não recebe nem envia email, publique um MX nulo (MX 0 ., RFC 7505) para o dizer")
 	MXLookupsFailed = def("email.mx.lookups_failed",
 		"the A and AAAA lookups of the mail hosts failed",
 		"as consultas A e AAAA dos servidores de email falharam")
@@ -67,6 +70,9 @@ var (
 	SPFMultiple = def("email.spf.multiple",
 		"multiple SPF records: receivers must treat this as a permanent error (RFC 7208 §4.5)",
 		"há vários registos SPF: quem recebe o email tem de tratar isto como um erro permanente (RFC 7208 §4.5)")
+	SPFNullMXConflict = def("email.spf.nullmx_conflict",
+		"the domain publishes a null MX (.) saying it receives no mail, yet its SPF record authorises senders (RFC 7505 §4.2 advises against publishing a null MX for sending domains)",
+		"o domínio publica um MX nulo (.) a indicar que não recebe email, mas o seu registo SPF autoriza remetentes (a RFC 7505 §4.2 desaconselha publicar um MX nulo em domínios que enviam email)")
 	SPFAbsentNoMail = def("email.spf.absent_no_mail",
 		`the domain does not receive email and publishes no SPF record: publish "v=spf1 -all" so that nobody can send mail in its name`,
 		`o domínio não recebe email e não publica registo SPF: publique "v=spf1 -all" para indicar que ninguém está autorizado a enviar email em seu nome`)
@@ -74,17 +80,17 @@ var (
 		"no SPF record published",
 		"não há nenhum registo SPF publicado")
 	SPFNoAll = def("email.spf.no_all",
-		`no default policy: the record has no "all" mechanism`,
-		`não há política por omissão: o registo não tem o mecanismo "all"`)
+		`the record has no "all" mechanism (and no redirect): unlisted senders get neutral, as if it ended in ?all (RFC 7208 §4.7)`,
+		`o registo não tem o mecanismo "all" (nem redirect): os remetentes não listados ficam com neutral, como se terminasse em ?all (RFC 7208 §4.7)`)
 	SPFHardFail = def("email.spf.hard_fail",
 		"hard fail (-all)",
 		"rejeição (-all): os outros remetentes não estão autorizados")
 	SPFSoftFail = def("email.spf.soft_fail",
-		"soft fail (~all): unauthorised senders are only marked",
-		"falha suave (~all): os remetentes não autorizados são apenas assinalados")
+		"soft fail (~all): a weak statement; receivers should not reject on it alone (RFC 7208 §8.5)",
+		"falha suave (~all): uma declaração fraca; quem recebe não deve rejeitar só com base nela (RFC 7208 §8.5)")
 	SPFNeutral = def("email.spf.neutral",
-		"neutral (?all): the record states no policy",
-		"neutro (?all): o registo não define nenhuma política")
+		"neutral (?all): no assertion about unlisted senders; receivers must treat it like no SPF (RFC 7208 §8.2)",
+		"neutro (?all): nada se afirma sobre os remetentes não listados; quem recebe tem de o tratar como se não houvesse SPF (RFC 7208 §8.2)")
 	SPFPassAll = def("email.spf.pass_all",
 		"+all (or bare all): every sender is authorised",
 		"+all (ou all sem sinal): qualquer remetente fica autorizado")
@@ -92,8 +98,8 @@ var (
 		"more than %d DNS lookups: receivers must treat this as a permanent error (RFC 7208 §4.6.4)",
 		"mais de %d consultas DNS: quem recebe o email tem de tratar isto como um erro permanente (RFC 7208 §4.6.4)")
 	SPFPtr = def("email.spf.ptr",
-		"the ptr mechanism is deprecated and slow (RFC 7208 §5.5)",
-		"o mecanismo ptr é lento e o seu uso é desaconselhado (RFC 7208 §5.5)")
+		"the ptr mechanism should not be published: it is slow and unreliable (RFC 7208 §5.5)",
+		"o mecanismo ptr não deve ser publicado: é lento e pouco fiável (RFC 7208 §5.5)")
 	SPFLookupCount = def("email.spf.lookup_count",
 		"%d of %d DNS lookups",
 		"%d de %d consultas DNS")
@@ -103,6 +109,24 @@ var (
 	SPFTargetAbsent = def("email.spf.target_absent",
 		"%s has no SPF record (permanent error, RFC 7208 §5.2)",
 		"%s não tem registo SPF (erro permanente, RFC 7208 §5.2)")
+	SPFUnknownMechanism = def("email.spf.unknown_mechanism",
+		"syntax error at %q: not a mechanism of RFC 7208; receivers return a permanent error and ignore the whole record (RFC 7208 §4.6)",
+		"erro de sintaxe em %q: não é um mecanismo da RFC 7208; quem recebe dá erro permanente e ignora o registo inteiro (RFC 7208 §4.6)")
+	SPFBadTerm = def("email.spf.bad_term",
+		"syntax error at %q: the term is malformed; receivers return a permanent error and ignore the whole record (RFC 7208 §4.6)",
+		"erro de sintaxe em %q: o termo está mal formado; quem recebe dá erro permanente e ignora o registo inteiro (RFC 7208 §4.6)")
+	SPFDuplicateModifier = def("email.spf.duplicate_modifier",
+		"the %s modifier appears more than once: a syntax error, so receivers return a permanent error (RFC 7208 §6 and §4.6)",
+		"o modificador %s aparece mais do que uma vez: é erro de sintaxe, por isso quem recebe dá erro permanente (RFC 7208 §6 e §4.6)")
+	SPFTargetSyntax = def("email.spf.target_syntax",
+		"the SPF record of %s has a syntax error at %q (permanent error, RFC 7208 §4.6)",
+		"o registo SPF de %s tem um erro de sintaxe em %q (erro permanente, RFC 7208 §4.6)")
+	SPFVoidLookups = def("email.spf.void_lookups",
+		"%d DNS lookups return no answer or a non-existent name (void lookups); RFC 7208 §4.6.4 says to allow at most %d, and receivers that apply it return a permanent error",
+		"%d consultas DNS não têm resposta ou dão nome inexistente (consultas vazias); a RFC 7208 §4.6.4 diz para aceitar no máximo %d, e quem recebe e aplica esse limite dá erro permanente")
+	SPFTooManyMX = def("email.spf.too_many_mx",
+		"the mx mechanism for %s has %d mail hosts: evaluating it needs more than 10 address lookups, a permanent error (RFC 7208 §4.6.4)",
+		"o mecanismo mx de %s tem %d servidores de email: avaliá-lo pede mais de 10 consultas de endereços, o que é erro permanente (RFC 7208 §4.6.4)")
 	SPFTargetMultiple = def("email.spf.target_multiple",
 		"%s publishes multiple SPF records (permanent error)",
 		"%s publica vários registos SPF (erro permanente)")
@@ -120,17 +144,26 @@ var (
 		"inherited from %s (found by the DNS Tree Walk, RFC 9989 section 4.10)",
 		"herdado de %s (encontrado ao subir na árvore do DNS, RFC 9989, secção 4.10)")
 	DMARCAbsentNoMail = def("email.dmarc.absent_no_mail",
-		`the domain does not receive email and publishes no DMARC record: publish "v=DMARC1; p=reject;" so that mail claiming to come from it is rejected`,
-		`o domínio não recebe email e não publica registo DMARC: publique "v=DMARC1; p=reject;" para pedir que o email que diga vir deste domínio seja rejeitado`)
+		`the domain does not receive email and publishes no DMARC record: the common practice is to publish "v=DMARC1; p=reject;" to ask that mail claiming to come from it be rejected (RFC 9989 does not require it)`,
+		`o domínio não recebe email e não publica registo DMARC: a prática comum é publicar "v=DMARC1; p=reject;" para pedir que o email que diga vir deste domínio seja rejeitado (a RFC 9989 não o exige)`)
 	DMARCAbsent = def("email.dmarc.absent",
 		"no DMARC record published",
 		"não há nenhum registo DMARC publicado")
-	DMARCBadPolicy = def("email.dmarc.bad_policy",
-		"the p tag is missing or has an invalid value",
-		"a etiqueta p falta ou tem um valor inválido")
+	DMARCNoPolicyTag = def("email.dmarc.no_policy_tag",
+		"the p tag is missing: receivers treat the record as p=none (RFC 9989 section 4.7), so it only monitors",
+		"falta a etiqueta p: quem recebe o email trata o registo como p=none (RFC 9989, secção 4.7), por isso só monitoriza")
+	DMARCBadPolicyAsNone = def("email.dmarc.bad_policy_as_none",
+		"the p tag has an invalid value; because rua is present, receivers act as if the record said p=none (RFC 9989 section 4.10.1)",
+		"a etiqueta p tem um valor inválido; como há rua, quem recebe o email age como se o registo dissesse p=none (RFC 9989, secção 4.10.1)")
+	DMARCBadPolicyIgnored = def("email.dmarc.bad_policy_ignored",
+		"the p tag has an invalid value and there is no valid rua: receivers apply no DMARC processing to the domain's mail (RFC 9989 section 4.10.1)",
+		"a etiqueta p tem um valor inválido e não há rua válido: quem recebe o email não aplica o DMARC ao correio do domínio (RFC 9989, secção 4.10.1)")
+	DMARCVersionCase = def("email.dmarc.version_case",
+		"a record with v=%s was found, but the version value is case sensitive and must be DMARC1: receivers ignore the whole record (RFC 9989 section 4.7)",
+		"foi encontrado um registo com v=%s, mas o valor da versão distingue maiúsculas e tem de ser DMARC1: quem recebe o email ignora o registo inteiro (RFC 9989, secção 4.7)")
 	DMARCMonitorOnly = def("email.dmarc.monitor_only",
-		"%s=none: monitoring only, spoofed mail is still delivered",
-		"%s=none: é só monitorização; o email falsificado continua a ser entregue")
+		"%s=none: monitoring only; DMARC asks receivers for no action, so spoofed mail is left to each receiver's own filters",
+		"%s=none: é só monitorização; o DMARC não pede nenhuma ação a quem recebe, por isso o email falsificado fica entregue aos filtros de cada recetor")
 	DMARCPolicyValue = defSame("email.dmarc.policy_value", "%s=%s")
 	DMARCTesting     = def("email.dmarc.testing",
 		"t=y: test mode, receivers are asked to apply one level below p=%s (RFC 9989 section 4.7); remove it when the rollout is over",
