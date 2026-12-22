@@ -22,7 +22,7 @@ import (
 
 const (
 	serveTick    = time.Minute
-	serveRetry   = time.Hour // before trying again a source summary that was not delivered
+	serveRetry   = time.Hour // before trying again a failed scan or an undelivered source summary
 	maxDomains   = 50
 	sourcesJob   = "sources"
 	scheduleName = "schedule.json"
@@ -132,8 +132,15 @@ func (a *app) domainJobs(c serveConfig, base watcher) ([]serveJob, error) {
 		w.settings = scanSettings{target: target, resolver: c.Resolver, active: d.Active, noRouting: d.NoRouting, selectors: d.DKIMSelectors, subdomains: subs}
 		jobs = append(jobs, serveJob{name: target.Domain, every: every, run: func(ctx context.Context) (int, bool) {
 			code, _ := w.once(ctx)
-			// Counted as done even when it failed: the watch keeps its own memory
-			// of failures and of undelivered changes for the next period.
+			// A first failure is tried again after serveRetry: the usual cause is a
+			// machine that is up before its network. From the second one on it
+			// counts as done, and the watch keeps its own memory of failures and of
+			// undelivered changes for the next period.
+			if code != 0 {
+				if st, err := watch.Load(w.dir, w.settings.target.Domain); err == nil && st != nil && st.ScanFailures == 1 {
+					return code, false
+				}
+			}
 			return code, true
 		}})
 	}

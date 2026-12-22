@@ -1,5 +1,5 @@
 # Static binary on an empty image: nothing but the program and the CA certificates.
-FROM golang:1.27.4-alpine AS build
+FROM golang:1.27.5-alpine AS build
 WORKDIR /src
 RUN apk add --no-cache ca-certificates
 COPY go.mod go.sum ./

@@ -186,3 +186,19 @@ func TestServeAcceptsTheDockerExample(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A machine that wakes up without a network must not lose a whole period: the
+// first failure is tried again after an hour. Only once, so that the alert for
+// three failures in a row still means an outage that lasted.
+func TestServeAFirstFailedScanIsTriedAgainOnce(t *testing.T) {
+	h := newServeHarness(t, `{"state_dir":"STATE","domains":[{"domain":"gone.example","every":"24h"}]}`)
+	for _, step := range []struct {
+		after time.Duration
+		runs  bool
+	}{{0, true}, {30 * time.Minute, false}, {time.Hour, true}, {3 * time.Hour, false}, {26 * time.Hour, true}} {
+		_, _, errb := h.once(day0.Add(step.after))
+		if got := strings.Contains(errb, "gone.example"); got != step.runs {
+			t.Errorf("after %s: ran=%v, want %v (%q)", step.after, got, step.runs, errb)
+		}
+	}
+}
