@@ -23,7 +23,7 @@ With the EU NIS2 Directive and Portugal's Decreto-Lei 125/2025 coming into force
 **What it does NOT do:**
 > **Not an audit and not a certification.** `nis2-pulse` collects externally observable technical evidence (DNS, email authentication, transport security). It cannot measure processes, supply-chain management, training or internal controls, so it never reports a "compliance percentage". Findings are *evidence related to* technical measures. It does not decide whether a domain's owner is covered by NIS2 or Decreto-Lei 125/2025.
 
-**Status & known limitations (`v0.1.1`, 2026-12-22):** pre-release; passive and active checks, bilingual reports, `suppliers`, `watch`, `sources check`, and `serve` are complete and tested; all 48 cited official documents have been read and cross-checked (`SourcesCheckedAt: 2026-12-11`), and report readability has been reviewed.
+**Status & known limitations (`v0.1.2`, 2026-12-22):** pre-release; passive and active checks, bilingual reports, `suppliers`, `watch`, `sources check`, and `serve` are complete and tested; all 48 cited official documents have been read and cross-checked (`SourcesCheckedAt: 2026-12-11`), and report readability has been reviewed.
 - **Not reviewed by a lawyer.** Legal framing, plain-language explanations, and check-to-provision mappings remain the project's own reading.
 - **Always-on `serve` mode:** running continuously in Docker for 3 weeks; the first automatic 30-day `sources check` cycle completes on 2026-12-27; documents that block programmatic downloads are listed for manual checking.
 - **DNSSEC key tag 0:** verified in code and unit tests only (no live test zone with key tag 0).
