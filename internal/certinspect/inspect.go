@@ -142,6 +142,9 @@ func Inspect(ctx context.Context, o Options) (*Result, error) {
 	cfg := &tls.Config{
 		ServerName: o.ServerName,
 		MinVersion: tls.VersionTLS10, // an old server must still be inspectable
+		// Only the certificate is read, so offer every suite Go implements:
+		// the defaults leave out static RSA and 3DES, which old servers need.
+		CipherSuites: allSuites(),
 		// INTENTIONAL: InsecureSkipVerify is set so that the handshake completes
 		// even for a certificate that would not verify. We verify below ourselves
 		// and always report the outcome; see the package documentation.
@@ -172,6 +175,14 @@ func Inspect(ctx context.Context, o Options) (*Result, error) {
 	res.Trust, res.VerifiedChains = verifyTrust(chain, o.Roots, at)
 	res.Hostname = chain[0].VerifyHostname(o.ServerName)
 	return res, nil
+}
+
+func allSuites() []uint16 {
+	var ids []uint16
+	for _, s := range append(tls.CipherSuites(), tls.InsecureCipherSuites()...) {
+		ids = append(ids, s.ID)
+	}
+	return ids
 }
 
 func subject(c *x509.Certificate) string {

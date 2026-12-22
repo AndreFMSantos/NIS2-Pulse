@@ -94,6 +94,9 @@ var (
 	SPFPassAll = def("email.spf.pass_all",
 		"+all (or bare all): every sender is authorised",
 		"+all (ou all sem sinal): qualquer remetente fica autorizado")
+	SPFEveryAddress = def("email.spf.every_address",
+		"%s matches every address, so any sender is authorised whatever follows",
+		"%s abrange todos os endereços, por isso qualquer remetente fica autorizado, diga o resto o que disser")
 	SPFTooManyLookups = def("email.spf.too_many_lookups",
 		"more than %d DNS lookups: receivers must treat this as a permanent error (RFC 7208 §4.6.4)",
 		"mais de %d consultas DNS: quem recebe o email tem de tratar isto como um erro permanente (RFC 7208 §4.6.4)")

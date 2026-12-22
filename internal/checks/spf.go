@@ -248,6 +248,11 @@ func (s *spfEval) policyFinding(domain, rec string) finding.Finding {
 	}
 	f := finding.Finding{ID: idSPFPolicy, Area: finding.AreaEmail, Tier: finding.TierPassive,
 		Severity: finding.SeverityHigh, Fixer: finding.FixerOrganization, Evidence: []string{rec}}
+	if term := s.everyAddress(rec, map[string]bool{domain: true}); term != "" {
+		f.Status, f.Severity = finding.StatusFail, finding.SeverityCritical
+		f.Explain(message.SPFEveryAddress.With(term))
+		return f
+	}
 	switch {
 	case !found:
 		f.Status, f.Severity = finding.StatusFail, finding.SeverityMedium
@@ -292,6 +297,52 @@ func (s *spfEval) policyAll(rec string, seen map[string]bool) (qual byte, found 
 		return 0, false, nil
 	}
 	return s.policyAll(target, seen)
+}
+
+// everyAddress returns the first term, evaluated before "all", that makes the
+// record pass any sender: an ip4 or ip6 range of length 0, or an include (or
+// redirect) of a record that does. It returns "" when there is none.
+func (s *spfEval) everyAddress(rec string, seen map[string]bool) string {
+	redirect := ""
+	for _, tm := range parseSPF(rec) {
+		switch {
+		case tm.modifier:
+			if tm.name == "redirect" {
+				redirect = tm.arg
+			}
+		case tm.name == "all":
+			return ""
+		case tm.qual != '+':
+		case (tm.name == "ip4" || tm.name == "ip6") && strings.HasSuffix(tm.arg, "/0"):
+			return tm.name + ":" + tm.arg
+		case tm.name == "include" && s.passesEveryone(tm.arg, seen):
+			return "include:" + tm.arg
+		}
+	}
+	if redirect != "" && s.passesEveryone(redirect, seen) {
+		return "redirect=" + redirect
+	}
+	return ""
+}
+
+// passesEveryone reports whether the record at name passes any sender. Lookup
+// errors, macros, loops and targets without one SPF record are left to the
+// lookups finding.
+func (s *spfEval) passesEveryone(name string, seen map[string]bool) bool {
+	name = normalizeName(name)
+	if name == "" || strings.Contains(name, "%") || seen[name] || len(seen) > spfLookupLimit {
+		return false
+	}
+	seen[name] = true
+	rec, st, err := s.spfRecord(name)
+	if err != nil || st != spfOK {
+		return false
+	}
+	if s.everyAddress(rec, seen) != "" {
+		return true
+	}
+	qual, found, err := s.policyAll(rec, map[string]bool{name: true})
+	return err == nil && found && qual == '+'
 }
 
 func normalizeName(n string) string {

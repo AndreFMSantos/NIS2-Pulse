@@ -243,7 +243,7 @@ func dmarcEnforcement(rec string, tags map[string]string) finding.Finding {
 func dmarcReporting(rec string, tags map[string]string) finding.Finding {
 	f := finding.Finding{ID: idDMARCReporting, Area: finding.AreaEmail, Tier: finding.TierPassive,
 		Severity: finding.SeverityLow, Fixer: finding.FixerOrganization, Evidence: []string{rec}}
-	if rua := tags["rua"]; rua != "" {
+	if rua := tags["rua"]; validReportURI(rua) {
 		f.Status, f.Evidence = finding.StatusPass, []string{"rua=" + rua}
 		return f
 	}
