@@ -32,6 +32,7 @@ const (
 	certKey     = "transport.cert.key"
 	certSig     = "transport.cert.signature"
 	certInv     = "transport.cert.inventory"
+	certNext    = "transport.cert.nextlimit"
 	certService = "transport.cert.service"
 )
 
@@ -283,6 +284,68 @@ func TestCertificateLifetimeCountsBothEnds(t *testing.T) {
 	f := get(t, assess(r), certLife)
 	if f.Status != finding.StatusWarn || !strings.Contains(strings.Join(f.Evidence, " "), "201 days") {
 		t.Errorf("200 days and one second must count as 201 days, got %+v", f)
+	}
+}
+
+// A certificate can respect the limit of its issue date and still be longer than
+// what its replacements will be allowed (Baseline Requirements 6.3.2): the reader
+// is told up to a year ahead, without a verdict.
+func TestCertificateNextLimit(t *testing.T) {
+	day := 24 * time.Hour
+	d := func(y int, m time.Month, dd int) time.Time { return time.Date(y, m, dd, 0, 0, 0, 0, time.UTC) }
+	tests := []struct {
+		name   string
+		now    time.Time
+		before time.Time
+		days   int
+		want   []string // parts of the detail; nil means no finding
+	}{
+		{"199 days, before the 100-day limit", d(2026, 12, 30), d(2026, 11, 12), 199, []string{"2027-03-15", "100 days", "199 days"}},
+		{"issued under the 398-day limit: the coming limit, not the current one", d(2026, 12, 30), d(2026, 1, 27), 397, []string{"2027-03-15", "100 days", "397 days"}},
+		{"101 days", d(2026, 12, 30), d(2026, 12, 1), 101, []string{"2027-03-15", "101 days"}},
+		{"100 days already fits", d(2026, 12, 30), d(2026, 12, 1), 100, nil},
+		{"90 days already fits", d(2026, 12, 30), d(2026, 12, 1), 90, nil},
+		{"over the limit of its own issue date: that is the lifetime finding", d(2026, 12, 30), d(2026, 6, 1), 398, nil},
+		{"still told once the limit is in force", d(2027, 4, 1), d(2027, 3, 1), 199, []string{"2027-03-15", "100 days"}},
+		{"90 days, more than a year before the 47-day limit", d(2028, 3, 14), d(2028, 3, 1), 90, nil},
+		{"90 days, a year before the 47-day limit", d(2028, 3, 15), d(2028, 3, 1), 90, []string{"2029-03-15", "47 days", "90 days"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := result(fakeCert(certOpts{notBefore: tt.before, notAfter: tt.before.Add(time.Duration(tt.days)*day - time.Second)}))
+
+			var got []finding.Finding
+			for _, f := range checks.AssessCertificate(r, tt.now) {
+				if f.ID == certNext {
+					got = append(got, f)
+				}
+			}
+
+			if tt.want == nil {
+				if len(got) != 0 {
+					t.Fatalf("nothing to announce, got %+v", got)
+				}
+				return
+			}
+			if len(got) != 1 || got[0].Status != finding.StatusInfo || got[0].Severity != "" {
+				t.Fatalf("want one informative finding, got %+v", got)
+			}
+			for _, w := range tt.want {
+				if !strings.Contains(got[0].Detail, w) {
+					t.Errorf("detail %q should mention %q", got[0].Detail, w)
+				}
+			}
+		})
+	}
+}
+
+func TestCertificateNextLimitIsOnlyToldForTrustedChains(t *testing.T) {
+	r := result(fakeCert(certOpts{notBefore: certNow, notAfter: certNow.Add(199 * 24 * time.Hour)}))
+	r.Trust = certinspect.Trust{Kind: certinspect.TrustSelfSigned}
+	for _, f := range assess(r) {
+		if f.ID == certNext {
+			t.Errorf("the limit is a rule of the public web PKI, got %+v", f)
+		}
 	}
 }
 

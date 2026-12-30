@@ -300,6 +300,12 @@ var pt = map[string]Entry{
 		Fix:    "Use certificados de curta duração com renovação automática (por exemplo ACME), para que a próxima redução do limite não o apanhe de surpresa.",
 		Verify: "openssl s_client -connect {{domain}}:443 -servername {{domain}} </dev/null | openssl x509 -noout -dates\n# A diferença entre notBefore e notAfter é a validade total",
 	},
+	"transport.cert.nextlimit": {
+		Title:  "Certificados mais curtos a caminho",
+		Why:    "Este certificado respeita o limite da sua data de emissão, mas dura mais do que as regras da PKI pública (CA/Browser Forum) vão permitir aos novos. Uma validade longa não mostra que a renovação é manual; se for, a tarefa vai repetir-se mais vezes, e uma renovação esquecida deixa o site com um certificado expirado.",
+		Fix:    "Não é uma falha. Veja quem ou o que renova este certificado e automatize a renovação (por exemplo com ACME) antes de o limite mudar.",
+		Verify: "openssl s_client -connect {{domain}}:443 -servername {{domain}} </dev/null | openssl x509 -noout -dates\n# A diferença entre notBefore e notAfter é a validade total",
+	},
 	"transport.cert.key": {
 		Title:  "Força da chave do certificado",
 		Why:    "RSA abaixo de 2048 bits e curvas elípticas abaixo de 256 bits não são consideradas seguras.",

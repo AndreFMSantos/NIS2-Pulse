@@ -23,9 +23,9 @@ With the EU NIS2 Directive and Portugal's Decreto-Lei 125/2025 coming into force
 **What it does NOT do:**
 > **Not an audit and not a certification.** `nis2-pulse` collects externally observable technical evidence (DNS, email authentication, transport security). It cannot measure processes, supply-chain management, training or internal controls, so it never reports a "compliance percentage". Findings are *evidence related to* technical measures. It does not decide whether a domain's owner is covered by NIS2 or Decreto-Lei 125/2025.
 
-**Status & known limitations (`v0.1.2`, 2026-12-22):** pre-release; passive and active checks, bilingual reports, `suppliers`, `watch`, `sources check`, and `serve` are complete and tested; all 48 cited official documents have been read and cross-checked (`SourcesCheckedAt: 2026-12-11`), and report readability has been reviewed.
+**Status & known limitations (`v0.1.3`, 2026-12-30):** pre-release; passive and active checks, bilingual reports, `suppliers`, `watch`, `sources check`, and `serve` are complete and tested; all 48 cited official documents have been read and cross-checked (`SourcesCheckedAt: 2026-12-11`), and report readability has been reviewed.
 - **Not reviewed by a lawyer.** Legal framing, plain-language explanations, and check-to-provision mappings remain the project's own reading.
-- **Always-on `serve` mode:** running continuously in Docker for 3 weeks; the first automatic 30-day `sources check` cycle completes on 2026-12-27; documents that block programmatic downloads are listed for manual checking.
+- **Always-on `serve` mode:** running daily in Docker since 2026-11-27. The first automatic `sources check` ran on 2026-12-27: 52 documents unchanged, 3 could not be fetched and 8 are always checked by hand.
 - **DNSSEC key tag 0:** verified in code and unit tests only (no live test zone with key tag 0).
 
 ---
@@ -106,7 +106,7 @@ Warning · `dns.caa.present` · severity low · Who fixes it: the organisation i
 | TLS-RPT (RFC 8460) | `email.tlsrpt.record` | passive |
 | TLS versions and cipher suites (RFC 8996, 7568, 9846, 10015) | `transport.tls.legacy` / `.modern` / `.weakciphers` / `.discouraged` / `.forwardsecrecy` / `.inventory` / `.service` | **active** (`--active`) |
 | MTA-STS policy (RFC 8461) | `email.mtasts.fetch` / `.mode` / `.mx` / `.maxage` | **active** (`--active`) |
-| Certificate of `<domain>:443` (RFC 5280, 9525) | `transport.cert.service` / `.chain` / `.hostname` / `.validity` / `.lifetime` / `.key` / `.signature` / `.inventory` | **active** (`--active`) |
+| Certificate of `<domain>:443` (RFC 5280, 9525) | `transport.cert.service` / `.chain` / `.hostname` / `.validity` / `.lifetime` / `.nextlimit` / `.key` / `.signature` / `.inventory` | **active** (`--active`) |
 | HTTP redirect, HSTS and CSP headers (RFC 6797) | `transport.http.redirect` / `transport.hsts.header` / `transport.csp.header` / `transport.http.service` | **active** (`--active`) |
 | DANE TLSA records of the MX hosts (RFC 7672, 6698) | `email.dane.tlsa` / `.params` | passive |
 | STARTTLS on the MX hosts (RFC 3207) and DANE match | `email.starttls.service` / `.offered` / `.tls` / `.cert`, `email.dane.match` | **active** (`--active`) |

@@ -213,6 +213,12 @@ var (
 		Quote:  "Subscriber Certificates issued on or after 2026-03-15 and before 2027-03-15 SHOULD NOT have a Validity Period greater than 199 days and MUST NOT have a Validity Period greater than 200 days",
 		Manual: true,
 	}
+	srcCABFNextLife = Source{
+		Ref: "CA/Browser Forum, Baseline Requirements, 6.3.2", RefEN: "CA/Browser Forum, Baseline Requirements, 6.3.2",
+		URL:    "https://cabforum.org/working-groups/server/baseline-requirements/requirements/",
+		Quote:  "Subscriber Certificates issued on or after 2027-03-15 and before 2029-03-15 SHOULD NOT have a Validity Period greater than 99 days and MUST NOT have a Validity Period greater than 100 days",
+		Manual: true,
+	}
 	srcCSP = Source{
 		Ref: "W3C, Content Security Policy Level 3, introdução", RefEN: "W3C, Content Security Policy Level 3, introduction",
 		URL:    "https://www.w3.org/TR/CSP3/",
@@ -263,6 +269,7 @@ func init() {
 		Ref: "RFC 5280 §4.1.2.5", URL: "https://www.rfc-editor.org/rfc/rfc5280#section-4.1.2.5",
 		Quote: "The validity period for a certificate is the period of time from notBefore through notAfter, inclusive",
 	}}
+	sources["transport.cert.nextlimit"] = []Source{srcCABFNextLife}
 	sources["transport.csp.header"] = []Source{srcCSP}
 	sources["routing.origin"] = []Source{srcRIPEstat}
 	sources["routing.geo"] = []Source{srcRIPEstat}

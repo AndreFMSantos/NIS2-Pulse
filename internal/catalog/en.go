@@ -299,6 +299,12 @@ var en = map[string]Entry{
 		Fix:    "Use short-lived certificates with automatic renewal (for example ACME), so that the next reduction of the limit does not catch you by surprise.",
 		Verify: "openssl s_client -connect {{domain}}:443 -servername {{domain}} </dev/null | openssl x509 -noout -dates\n# The difference between notBefore and notAfter is the total lifetime",
 	},
+	"transport.cert.nextlimit": {
+		Title:  "Shorter certificates ahead",
+		Why:    "This certificate respects the limit of its issue date, but it lasts longer than the public PKI rules (CA/Browser Forum) will allow for new ones. A long lifetime does not show that renewal is manual; if it is, the task will come round more often, and a forgotten renewal leaves the site with an expired certificate.",
+		Fix:    "Not a failure. Check who or what renews this certificate and automate it (for example with ACME) before the limit changes.",
+		Verify: "openssl s_client -connect {{domain}}:443 -servername {{domain}} </dev/null | openssl x509 -noout -dates\n# The difference between notBefore and notAfter is the total lifetime",
+	},
 	"transport.cert.key": {
 		Title:  "Certificate key strength",
 		Why:    "RSA below 2048 bits and elliptic curves below 256 bits are not considered safe.",

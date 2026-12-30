@@ -32,6 +32,7 @@ const (
 	idCertKey       = "transport.cert.key"
 	idCertSignature = "transport.cert.signature"
 	idCertInventory = "transport.cert.inventory"
+	idCertNextLimit = "transport.cert.nextlimit"
 
 	day            = 24 * time.Hour
 	maxListedNames = 10
@@ -101,6 +102,7 @@ func AssessCertificate(res *certinspect.Result, now time.Time) []finding.Finding
 	}
 	if res.Trust.Kind == certinspect.TrustOK {
 		out = append(out, certLifetimeFinding(leaf))
+		out = append(out, certNextLimitFinding(leaf, now)...)
 	}
 	return append(out, certKeyFinding(leaf), certSignatureFinding(res.Chain), certInventoryFinding(res, now))
 }
@@ -217,16 +219,39 @@ func maxLifetimeDays(notBefore time.Time) int {
 	return limit
 }
 
+// lifetimeDays returns the validity period in days. It includes both ends (RFC
+// 5280 section 4.1.2.5), and anything over a whole number of 86 400-second days
+// counts as one more (Baseline Requirements 6.3.2).
+func lifetimeDays(leaf *x509.Certificate) int {
+	return int((leaf.NotAfter.Sub(leaf.NotBefore) + time.Second + day - 1) / day)
+}
+
+// certNextLimitFinding tells the owner of a certificate that respects the limit
+// of its issue date that its replacements will have to be shorter: it compares the
+// lifetime with the last limit that starts within a year. It is not a verdict.
+func certNextLimitFinding(leaf *x509.Certificate, now time.Time) []finding.Finding {
+	next := publicLifetimeSchedule[0]
+	for _, step := range publicLifetimeSchedule {
+		if !step.from.After(now.AddDate(1, 0, 0)) {
+			next = step
+		}
+	}
+	life, limit := lifetimeDays(leaf), maxLifetimeDays(leaf.NotBefore)
+	if life <= next.maxDays || (limit != 0 && life > limit) {
+		return nil // fits already, or is over its own limit, which certLifetimeFinding reports
+	}
+	return []finding.Finding{certFinding(idCertNextLimit, finding.StatusInfo, "", nil,
+		message.CertNextLimit.With(next.from.Format("2006-01-02"), next.maxDays, life))}
+}
+
 // certLifetimeFinding applies the maximum validity that was in force when the
 // certificate was issued, but only when the chain is trusted (it is a rule of
 // the public web PKI, meaningless for a private CA).
 func certLifetimeFinding(leaf *x509.Certificate) finding.Finding {
-	// The period includes both ends (RFC 5280 section 4.1.2.5), and anything over a
-	// whole number of 86 400-second days counts as one more (Baseline Requirements 6.3.2).
-	life := leaf.NotAfter.Sub(leaf.NotBefore) + time.Second
-	ev := []string{fmt.Sprintf("validity period of %d days", int((life+day-1)/day))}
+	life := lifetimeDays(leaf)
+	ev := []string{fmt.Sprintf("validity period of %d days", life)}
 	limit := maxLifetimeDays(leaf.NotBefore)
-	if limit == 0 || life <= time.Duration(limit)*day {
+	if limit == 0 || life <= limit {
 		return certFinding(idCertLifetime, finding.StatusPass, finding.SeverityLow, ev, message.Msg{})
 	}
 	return certFinding(idCertLifetime, finding.StatusWarn, finding.SeverityLow, ev,

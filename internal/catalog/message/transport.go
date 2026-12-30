@@ -128,6 +128,9 @@ var (
 	CertLifetime = def("transport.cert.lifetime",
 		"publicly trusted certificates issued on %s may not be valid for more than %d days (CA/Browser Forum Baseline Requirements 6.3.2): browsers may reject this one",
 		"os certificados de confiança pública emitidos em %s não podem ter mais de %d dias de validade (Baseline Requirements do CA/Browser Forum, 6.3.2): os browsers podem rejeitar este")
+	CertNextLimit = def("transport.cert.next_limit",
+		"certificates issued from %s may not be valid for more than %d days, and this one lasts %d days: it will have to be replaced more often, so check that renewal is automatic",
+		"os certificados emitidos a partir de %s não podem ter mais de %d dias de validade, e este dura %d dias: vai ter de ser substituído mais vezes, por isso confirme que a renovação é automática")
 	CertRSATooSmall = def("transport.cert.rsa_too_small",
 		"an RSA key of %d bits is too small: 2048 bits is the minimum accepted today",
 		"uma chave RSA de %d bits é pequena demais: hoje o mínimo aceite são 2048 bits")

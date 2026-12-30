@@ -117,7 +117,7 @@ func TestClientHelloTLS13(t *testing.T) {
 	if !reflect.DeepEqual(chi.CipherSuites, s.Ciphers) {
 		t.Errorf("CipherSuites = %x", chi.CipherSuites)
 	}
-	// The legacy field must say TLS 1.2 and the record layer TLS 1.0 (RFC 8446 §5.1, §4.1.2).
+	// The legacy field must say TLS 1.2 and the record layer TLS 1.0 (RFC 9846 §5.1, §4.2.2).
 	if v := binary.BigEndian.Uint16(raw[9:11]); v != VersionTLS12 {
 		t.Errorf("legacy_version = 0x%04X, want 0x0303", v)
 	}
